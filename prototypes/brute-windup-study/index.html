@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Пепельный крестовый поход · BRUTE-WINDUP-STUDY</title>
+<style>
+html,body{margin:0;height:100%;background:#090c14;color:#e9dcc3;font-family:system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+#stage{position:relative;flex:1 1 auto;min-height:0}
+#c{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#panel{flex:none;display:grid;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#101720;border-top:1px solid #9b7849}
+#readout{font:600 15px system-ui,sans-serif;color:#e6c680;min-height:20px}
+.row{display:grid;gap:8px}
+.row.three{grid-template-columns:1fr 1.4fr 1fr}
+.row.four{grid-template-columns:repeat(4,1fr)}
+button{min-height:56px;padding:8px 10px;font:600 17px system-ui,sans-serif;color:#fff;background:#9a6b36;border:1px solid #e2b16a;border-radius:8px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:disabled{opacity:.4}
+button.pose{background:#27313d;border-color:#5f6f80;color:#e9dcc3}
+button.pose.on{background:#6e4a24;border-color:#f0c47e;color:#fff}
+#start{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:20px;box-sizing:border-box;overflow:auto;background:#090c14f5;text-align:center}
+.card{display:flex;align-items:center;gap:28px;max-width:760px;text-align:left}
+#hero-preview{width:110px;height:136px;object-fit:contain;flex-shrink:0}
+.eyebrow{color:#c8aa70;font-size:13px;letter-spacing:2px;margin:0 0 8px}
+h1{font-size:clamp(20px,3vw,30px);letter-spacing:3px;color:#d9ae6a;margin:0 0 14px}
+.card p{line-height:1.45;margin:0 0 10px}
+#asset-status{font-size:12px;color:#bcafa0}
+@media(max-width:620px){.card{flex-direction:column;text-align:center;gap:10px}#hero-preview{width:80px;height:100px}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="panel">
+<div id="readout">Стойка · 0.00 / 2.00 с</div>
+<div class="row three">
+<button id="prev" type="button" aria-label="Предыдущая поза" disabled>◀ Назад</button>
+<button id="toggle" type="button" aria-label="Воспроизведение или пауза" disabled>▶ Играть</button>
+<button id="next" type="button" aria-label="Следующая поза" disabled>Дальше ▶</button>
+</div>
+<div class="row four">
+<button class="pose" id="pose-0" type="button" aria-pressed="false" disabled>Стойка</button>
+<button class="pose" id="pose-1" type="button" aria-pressed="false" disabled>Замах</button>
+<button class="pose" id="pose-2" type="button" aria-pressed="false" disabled>Удар</button>
+<button class="pose" id="pose-3" type="button" aria-pressed="false" disabled>Возврат</button>
+</div>
+</div>
+<div id="start"><div class="card">
+<img id="hero-preview" src="../../arch062/assets/hero-approved.webp" alt="Неподвижный герой — масштаб">
+<div>
+<p class="eyebrow">BRUTE-WINDUP-STUDY-01 / НЕ ПРИНЯТО</p>
+<h1>ЗАМАХ ГРОМИЛЫ</h1>
+<p>Один ракурс и игровой масштаб ARCH-06.2: громила слева, неподвижный герой справа для сравнения. Цикл: стойка → замах → удар → возврат, 2 с; удар приходится на 0,75 с, как задержка удара громилы в игре.</p>
+<p>Кнопки внизу: воспроизведение/пауза, переход к предыдущей/следующей позе и выбор любой из четырёх поз (останавливает точно на позе).</p>
+<button id="play" type="button" disabled>Открыть просмотрщик</button>
+<p id="asset-status" role="status" aria-live="polite">Загружаем изображение героя…</p>
+</div>
+</div></div>
+<script id="model">
+const BruteWindup = (() => {
+  'use strict';
+  /* Pure model: no DOM. Screen units are CSS pixels at game scale (1 px = 1 game pixel). +x points to the
+     hero, +y is down, the origin is the brute's root on the floor. */
+  const TAU = Math.PI * 2, CYCLE = 2, REST_AT = 1.85;
+  // Values measured from the accepted ARCH-06.2 sources (cross-checked in tests/brute-windup-study-contract.cjs).
+  const GAME = Object.freeze({
+    windup: .75, bruteRadius: 20, reachBeyondRadius: 65, tile: 80,
+    proj: Object.freeze({x: .78, y: .39}),
+    heroDisplayHeight: 96, heroSourceWidth: 208, heroSourceHeight: 256,
+    heroAnchor: Object.freeze({x: 96.76022099447513, y: 243.82046678635547}),
+    heroShadow: Object.freeze({rx: 22, ry: 7, dy: 1}), bruteShadow: Object.freeze({rx: 17, ry: 6.4, dy: 3}),
+    bruteSprite: Object.freeze({w: 96, h: 96, dx: -48, dy: -83, rows: 76})
+  });
+  const iso = (wx, wy) => ({x: (wx - wy) * GAME.proj.x, y: (wx + wy) * GAME.proj.y});
+  const HERO = Object.freeze({
+    world: Object.freeze({x: 59, y: -59}), scale: GAME.heroDisplayHeight / GAME.heroSourceHeight,
+    bodyHalf: 24 // estimated half-width of the hero body (not rifle) in screen px
+  });
+  const PARAMS = ['hipX', 'hipY', 'lean', 'span', 'headX', 'headY', 'nA', 'nR', 'fFx', 'fFy'];
+  const PERIOD = {nA: TAU};
+  const polar = (x, y) => [Math.atan2(y, x), Math.hypot(x, y)];
+  function key(id, name, t, o, fist, turns) {
+    const [a, r] = polar(fist[0], fist[1]);
+    return Object.freeze({id, name, t, pose: Object.freeze({...o, nA: a + turns * TAU, nR: r})});
+  }
+  // Near (punching) fist is given relative to the near shoulder; its angle only increases through the cycle:
+  // hanging in front -> swung back and up behind the shoulder -> over the top and forward -> down and in.
+  const KEYS = Object.freeze([
+    key('stance', 'Стойка', 0, {hipX: 1.5, hipY: -23, lean: .05, span: 6, headX: 7, headY: -12, fFx: 10, fFy: 30}, [8, 30], 0),
+    key('windup', 'Замах', .55, {hipX: -6, hipY: -21, lean: -.30, span: -16, headX: 4, headY: -12, fFx: 30, fFy: 8}, [-30, 0], 0),
+    key('strike', 'Удар', .75, {hipX: 6, hipY: -22, lean: .26, span: 12, headX: 10, headY: -10, fFx: -8, fFy: 28}, [41, -2], 1),
+    key('return', 'Возврат', 1.30, {hipX: 3.5, hipY: -23.5, lean: .12, span: 8, headX: 9, headY: -11, fFx: 18, fFy: 24}, [30, 20], 1)
+  ]);
+  const wrap = t => ((t % CYCLE) + CYCLE) % CYCLE;
+  // Knots = four key poses + the end of the return, which settles into a short rest in the stance pose.
+  const KNOTS = Object.freeze([
+    ...KEYS.map(k => ({t: k.t, values: k.pose})),
+    {t: REST_AT, values: Object.freeze(Object.fromEntries(PARAMS.map(p => [p, KEYS[0].pose[p] + (PERIOD[p] || 0)])))}
+  ].map(k => Object.freeze(k)));
+  const times = KNOTS.map(k => k.t), N = KNOTS.length;
+  const hs = times.map((t, i) => (i === N - 1 ? CYCLE : times[i + 1]) - t);
+  const spline = {};
+  for (const name of PARAMS) { // shape-preserving cubic Hermite, periodic: no overshoot, continuous speed
+    const per = PERIOD[name] || 0, v = KNOTS.map(k => k.values[name]), d = [], m = [];
+    for (let i = 0; i < N; i++) d[i] = (v[(i + 1) % N] + (i === N - 1 ? per : 0) - v[i]) / hs[i];
+    for (let i = 0; i < N; i++) {
+      const p = (i + N - 1) % N;
+      if (d[p] * d[i] <= 0) m[i] = 0;
+      else { const w1 = 2 * hs[i] + hs[p], w2 = hs[i] + 2 * hs[p]; m[i] = (w1 + w2) / (w1 / d[p] + w2 / d[i]); }
+    }
+    spline[name] = {v, m, per};
+  }
+  function poseAt(time) {
+    const t = wrap(time);
+    let i = N - 1;
+    while (i > 0 && t < times[i]) i--;
+    const h = hs[i], s = (t - times[i]) / h, s2 = s * s, s3 = s2 * s, j = (i + 1) % N, out = {};
+    for (const name of PARAMS) {
+      const {v, m, per} = spline[name], vj = v[j] + (i === N - 1 ? per : 0);
+      out[name] = (2 * s3 - 3 * s2 + 1) * v[i] + (s3 - 2 * s2 + s) * h * m[i] + (-2 * s3 + 3 * s2) * vj + (s3 - s2) * h * m[j];
+    }
+    return out;
+  }
+  const BODY = Object.freeze({torsoH: 32, hipHalf: 17, shoulderHalf: 25, leg: 15, arm: 23, shoulderR: 11, fistHalf: 8.5});
+  const FEET = Object.freeze({back: Object.freeze({x: -12, y: 0}), front: Object.freeze({x: 14, y: 3})});
+  const rot = (o, th, px, py) => {
+    const c = Math.cos(th), s = Math.sin(th);
+    return {x: o.x + px * c - py * s, y: o.y + px * s + py * c};
+  };
+  function arm(S, F) { // two equal bones, elbow always on the same side of the shoulder->fist line
+    let dx = F.x - S.x, dy = F.y - S.y, d = Math.hypot(dx, dy);
+    const L = BODY.arm, max = 2 * L * .999;
+    if (d > max) { dx *= max / d; dy *= max / d; d = max; F = {x: S.x + dx, y: S.y + dy}; }
+    const a = d / 2, h = Math.sqrt(Math.max(0, L * L - a * a)), ux = dx / d, uy = dy / d;
+    const E = {x: S.x + ux * a - uy * h, y: S.y + uy * a + ux * h};
+    return {shoulder: S, elbow: E, fist: F, angle: Math.atan2(F.y - E.y, F.x - E.x), reach: d / (2 * L)};
+  }
+  function leg(hip, foot) { // planted foot, knee bends toward the hero
+    const L = BODY.leg, dx = foot.x - hip.x, dy = foot.y - hip.y;
+    let d = Math.hypot(dx, dy);
+    const max = 2 * L * .999, k = d > max ? max / d : 1, fx = hip.x + dx * k, fy = hip.y + dy * k;
+    d = Math.min(d, max);
+    const h = Math.sqrt(Math.max(0, L * L - d * d / 4)), nx = dy / d, ny = -dx / d;
+    return {hip, knee: {x: (hip.x + fx) / 2 + nx * h, y: (hip.y + fy) / 2 + ny * h}, foot: {x: fx, y: fy}, clamped: k < 1};
+  }
+  function solve(p) {
+    const hip = {x: p.hipX, y: p.hipY}, C = rot(hip, p.lean, 0, -BODY.torsoH);
+    const nS = {x: C.x + p.span / 2, y: C.y + 3}, fS = {x: C.x - p.span / 2, y: C.y - 3};
+    return {
+      hip, center: C, lean: p.lean, span: p.span, nearShoulder: nS, farShoulder: fS,
+      nearArm: arm(nS, {x: nS.x + p.nR * Math.cos(p.nA), y: nS.y + p.nR * Math.sin(p.nA)}),
+      farArm: arm(fS, {x: fS.x + p.fFx, y: fS.y + p.fFy}),
+      backLeg: leg({x: hip.x - 3, y: hip.y}, FEET.back), frontLeg: leg({x: hip.x + 3, y: hip.y}, FEET.front),
+      head: {x: C.x + p.headX, y: C.y + p.headY}
+    };
+  }
+  const SEGMENT_TEXT = ['Стойка → Замах', 'Замах → Удар', 'Удар → Возврат', 'Возврат → Стойка'];
+  function phaseAt(time) {
+    const t = wrap(time), EPS = 1e-9;
+    for (let i = 0; i < KEYS.length; i++) if (Math.abs(t - KEYS[i].t) < EPS) return {key: i, segment: -1, text: KEYS[i].name};
+    let seg = KEYS.length - 1;
+    while (seg > 0 && t < KEYS[seg].t) seg--;
+    return {key: -1, segment: seg, text: SEGMENT_TEXT[seg]};
+  }
+  function createPlayer() {
+    let t = 0, playing = false;
+    const EPS = 1e-9, MAX_DT = .1;
+    const player = {
+      get time() { return t; },
+      get playing() { return playing; },
+      play() { playing = true; },
+      pause() { playing = false; },
+      toggle() { playing = !playing; return playing; },
+      advance(dt) {
+        if (playing && Number.isFinite(dt) && dt > 0) t = wrap(t + Math.min(dt, MAX_DT));
+        return t;
+      },
+      select(i) { // real stop exactly on the key pose
+        if (!Number.isInteger(i) || i < 0 || i >= KEYS.length) throw new RangeError('Unknown pose');
+        t = KEYS[i].t; playing = false; return i;
+      },
+      step(dir) {
+        let i;
+        if (dir > 0) { i = KEYS.findIndex(k => k.t > t + EPS); if (i < 0) i = 0; }
+        else { i = -1; KEYS.forEach((k, n) => { if (k.t < t - EPS) i = n; }); if (i < 0) i = KEYS.length - 1; }
+        return player.select(i);
+      },
+      activeKey() { return phaseAt(t).key; }
+    };
+    return player;
+  }
+
+  const COLORS = Object.freeze({
+    outline: '#1d2029', torso: '#61514e', plate: '#8c7165', belt: '#423e41', arm: '#78625a', armFar: '#5e4d49',
+    wrap: '#a34b46', skin: '#ad8d78', skinFar: '#8d7261', band: '#c9a36d', head: '#79645b', eye: '#f66d48',
+    mouth: '#3c252a', leg: '#665b56', legFar: '#4e4745', boot: '#272b33'
+  });
+  function pathLine(ctx, pts) { ctx.beginPath(); pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](p.x, p.y)); }
+  function limb(ctx, pts, w, fill) {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = COLORS.outline; ctx.lineWidth = w + 4; pathLine(ctx, pts); ctx.stroke();
+    ctx.strokeStyle = fill; ctx.lineWidth = w; pathLine(ctx, pts); ctx.stroke();
+  }
+  function poly(ctx, pts, fill, outline) {
+    pathLine(ctx, pts); ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+    if (outline) { ctx.lineJoin = 'round'; ctx.strokeStyle = outline; ctx.lineWidth = 3; ctx.stroke(); }
+  }
+  function disc(ctx, p, r, fill) {
+    ctx.fillStyle = COLORS.outline; ctx.beginPath(); ctx.arc(p.x, p.y, r + 2, 0, TAU); ctx.fill();
+    ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, TAU); ctx.fill();
+  }
+  function rrect(ctx, x, y, w, h, r, fill) {
+    ctx.beginPath(); ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+  }
+  const mix = (a, b, k) => ({x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k});
+  function drawArm(ctx, a, far) {
+    limb(ctx, [a.shoulder, a.elbow], 17, far ? COLORS.armFar : COLORS.arm);
+    limb(ctx, [a.elbow, a.fist], 15, far ? COLORS.armFar : COLORS.arm);
+    ctx.lineCap = 'butt'; ctx.strokeStyle = COLORS.wrap; ctx.lineWidth = 15;
+    pathLine(ctx, [mix(a.elbow, a.fist, .45), mix(a.elbow, a.fist, .72)]); ctx.stroke();
+    disc(ctx, a.elbow, 7.5, far ? COLORS.armFar : COLORS.arm);
+    const f = BODY.fistHalf;
+    ctx.save(); ctx.translate(a.fist.x, a.fist.y); ctx.rotate(a.angle);
+    rrect(ctx, -f - 2, -f - 2, 2 * f + 4, 2 * f + 4, 6, COLORS.outline);
+    rrect(ctx, -f, -f, 2 * f, 2 * f, 4.5, far ? COLORS.skinFar : COLORS.skin);
+    rrect(ctx, f - 6, -f + 1.5, 4, 2 * f - 3, 2, COLORS.band);
+    ctx.restore();
+  }
+  function drawLeg(ctx, l, fill) {
+    limb(ctx, [l.hip, l.knee, l.foot], 15, fill);
+    rrect(ctx, l.foot.x - 7, l.foot.y - 6, 19, 8, 3, COLORS.boot);
+  }
+  /* Draws the brute from a solved geometry using only simple shapes. Draw order: far leg, far arm, near leg,
+     torso, head, near arm. No text, no gradients, no effects: the pose is carried by the body alone. */
+  function drawBrute(ctx, g) {
+    ctx.save();
+    drawLeg(ctx, g.backLeg, COLORS.legFar);
+    drawArm(ctx, g.farArm, true);
+    drawLeg(ctx, g.frontLeg, COLORS.leg);
+    const H = BODY.hipHalf, S = BODY.shoulderHalf, T = BODY.torsoH, yaw = g.span * .25;
+    const at = (px, py) => rot(g.hip, g.lean, px, py);
+    poly(ctx, [at(-H, 0), at(H, 0), at(S, -T), at(-S, -T)], COLORS.torso, COLORS.outline);
+    poly(ctx, [at(-12 + yaw, -9), at(13 + yaw, -9), at(18 + yaw, -T + 5), at(-17 + yaw, -T + 5)], COLORS.plate, null);
+    poly(ctx, [at(-H, -1), at(H, -1), at(H + .5, -8), at(-H - .5, -8)], COLORS.belt, COLORS.outline);
+    disc(ctx, g.farShoulder, BODY.shoulderR - 1, COLORS.armFar);
+    ctx.save(); ctx.translate(g.head.x, g.head.y); ctx.rotate(g.lean * .5);
+    rrect(ctx, -15, -14, 30, 28, 8, COLORS.outline);
+    rrect(ctx, -13, -12, 26, 24, 6, COLORS.head);
+    rrect(ctx, -1, -6, 13, 16, 4, COLORS.skin);
+    ctx.fillStyle = COLORS.eye; ctx.fillRect(1, -3, 4, 4); ctx.fillRect(7, -3, 4, 4);
+    ctx.fillStyle = COLORS.mouth; ctx.fillRect(2, 6, 8, 3);
+    ctx.restore();
+    disc(ctx, g.nearShoulder, BODY.shoulderR, COLORS.arm);
+    drawArm(ctx, g.nearArm, false);
+    ctx.restore();
+  }
+  return Object.freeze({
+    CYCLE, REST_AT, GAME, HERO, KEYS, KNOTS, PARAMS, BODY, FEET, COLORS, iso, wrap, poseAt, solve, phaseAt,
+    createPlayer, drawBrute
+  });
+})();
+</script>
+<script id="view">
+(() => {
+  'use strict';
+  const B = BruteWindup, $ = id => document.getElementById(id), TAU = Math.PI * 2;
+  const canvas = $('c'), ctx = canvas.getContext('2d'), hero = $('hero-preview'), status = $('asset-status');
+  const start = $('start'), play = $('play'), readout = $('readout'), toggle = $('toggle'), prev = $('prev'), next = $('next');
+  const poseButtons = B.KEYS.map((_, i) => $('pose-' + i)), controls = [prev, toggle, next, ...poseButtons];
+  const player = B.createPlayer(), HERO_AT = B.iso(B.HERO.world.x, B.HERO.world.y);
+  let W = 0, H = 0, S = 1, last = null, shownText = '';
+  const heroReady = () => !!hero && hero.complete && hero.naturalWidth > 0;
+
+  function markHero() {
+    status.textContent = heroReady()
+      ? 'Изображение героя загружено · масштаб как в ARCH-06.2'
+      : 'Изображение героя недоступно · показан силуэт того же роста';
+    play.disabled = false;
+  }
+  hero.addEventListener('load', markHero);
+  hero.addEventListener('error', markHero);
+  if (hero.complete) markHero();
+
+  function resize() {
+    W = Math.max(1, canvas.clientWidth || innerWidth);
+    H = Math.max(1, canvas.clientHeight || innerHeight);
+    S = Math.min(3, Math.max(devicePixelRatio || 1, 2)); // game pixels stay 1 CSS px; extra resolution only
+    canvas.width = Math.round(W * S); canvas.height = Math.round(H * S);
+  }
+  function floor(ox, oy) {
+    const g = B.GAME.tile, r = g * B.GAME.proj.x, h = g * B.GAME.proj.y;
+    ctx.lineWidth = 1; ctx.strokeStyle = '#45505a';
+    for (let i = -14; i <= 14; i++) for (let j = -14; j <= 14; j++) {
+      const q = B.iso(i * g, j * g), x = ox + q.x, y = oy + q.y;
+      if (x < -r || x > W + r || y < -h || y > H + h) continue;
+      ctx.beginPath(); ctx.moveTo(x, y - h); ctx.lineTo(x + r, y); ctx.lineTo(x, y + h); ctx.lineTo(x - r, y); ctx.closePath();
+      ctx.fillStyle = (i + j) % 2 ? '#222b36' : '#28303b'; ctx.fill(); ctx.stroke();
+    }
+  }
+  function drawHero(x, y) { // the approved hero as a still scale reference, facing the brute like in the game
+    const sc = B.HERO.scale, g = B.GAME;
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = '#080b1399'; ctx.beginPath(); ctx.ellipse(0, g.heroShadow.dy, g.heroShadow.rx, g.heroShadow.ry, 0, 0, TAU); ctx.fill();
+    ctx.scale(-1, 1); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    if (heroReady()) ctx.drawImage(hero, -g.heroAnchor.x * sc, -g.heroAnchor.y * sc, g.heroSourceWidth * sc, g.heroSourceHeight * sc);
+    else { // silhouette of the same height when the picture is unavailable
+      ctx.fillStyle = '#3b4658'; ctx.fillRect(-12, -62, 24, 62); ctx.fillRect(-9, -90, 18, 28); ctx.fillRect(0, -58, 40, 6);
+    }
+    ctx.restore();
+  }
+  function draw() {
+    if (canvas.clientWidth !== W || canvas.clientHeight !== H) resize();
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.fillStyle = '#090c14'; ctx.fillRect(0, 0, W, H);
+    const ox = Math.round(W / 2 - HERO_AT.x / 2), oy = Math.round(H / 2 + 40);
+    floor(ox, oy);
+    drawHero(ox + HERO_AT.x, oy + HERO_AT.y);
+    ctx.save(); ctx.translate(ox, oy);
+    const sh = B.GAME.bruteShadow;
+    ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.ellipse(0, sh.dy, sh.rx, sh.ry, 0, 0, TAU); ctx.fill();
+    B.drawBrute(ctx, B.solve(B.poseAt(player.time)));
+    ctx.restore();
+  }
+  function refresh(force) {
+    const ph = B.phaseAt(player.time), text = ph.text + ' · ' + player.time.toFixed(2) + ' / ' + B.CYCLE.toFixed(2) + ' с';
+    if (force || text !== shownText) { readout.textContent = text; shownText = text; }
+    toggle.textContent = player.playing ? '⏸ Пауза' : '▶ Играть';
+    poseButtons.forEach((b, i) => {
+      const on = !player.playing && ph.key === i;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.classList.toggle('on', on);
+    });
+  }
+  function frame(now) {
+    const dt = last === null ? 0 : (now - last) / 1000;
+    last = now;
+    player.advance(dt); draw(); refresh(false);
+    requestAnimationFrame(frame);
+  }
+  play.addEventListener('click', () => {
+    start.style.display = 'none';
+    controls.forEach(c => { c.disabled = false; });
+    player.play(); refresh(true);
+  });
+  toggle.addEventListener('click', () => { player.toggle(); refresh(true); });
+  prev.addEventListener('click', () => { player.step(-1); refresh(true); });
+  next.addEventListener('click', () => { player.step(1); refresh(true); });
+  poseButtons.forEach((b, i) => b.addEventListener('click', () => { player.select(i); refresh(true); }));
+  document.addEventListener('keydown', e => {
+    if (start.style.display !== 'none') return;
+    if (e.key === 'ArrowLeft') player.step(-1);
+    else if (e.key === 'ArrowRight') player.step(1);
+    else if (e.key === 'p' || e.key === 'P') player.toggle();
+    else if (/^[1-4]$/.test(e.key)) player.select(Number(e.key) - 1);
+    else return;
+    refresh(true);
+  });
+  addEventListener('resize', resize);
+  resize(); draw(); refresh(true);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -92,12 +92,19 @@ async function smoke(url) {
     // `events` is diagnostic only: it feeds the ready-wait failure message and
     // never affects assertBrowserHealthy(errors) or any pass criterion.
     const events = [];
+    const deferredNoticeErrors = [];
     page.on('pageerror', err => {
       const text = err.message.slice(0, 400);
       errors.push(text); events.push('pageerror: ' + text);
     });
     page.on('requestfailed', request => {
       const text = 'request failed: ' + request.url().slice(0, 150) + ' ' + (request.failure()?.errorText || '');
+      // The provider's notice may cancel its own ad request when we submit
+      // the consent form. Defer only that abort until we know it was a notice.
+      if (/^https:\/\/srv\.carbonads\.net\/ads\//.test(request.url()) &&
+          request.failure()?.errorText === 'net::ERR_ABORTED') {
+        deferredNoticeErrors.push(text); return;
+      }
       errors.push(text); events.push(text);
     });
     page.on('console', msg => {
@@ -107,6 +114,26 @@ async function smoke(url) {
       if (response.status() >= 400) events.push('HTTP ' + response.status() + ' ' + response.url().slice(0, 150));
     });
     await openPreviewHtml(page, url, errors);
+    // raw.githack presents a one-time consent form before serving HTML to a
+    // fresh browser. Follow only the form that posts back to this exact SHA URL.
+    if (await page.title() === 'External Content Notice | rawgit.hack') {
+      const proceed = page.getByRole('button', { name: 'Open the page', exact: true });
+      const form = await proceed.locator('xpath=ancestor::form').evaluate(element => ({
+        action: element.action, method: element.method.toLowerCase(),
+      }));
+      if (form.action !== url || form.method !== 'post')
+        throw new Error('Unexpected preview notice form: ' + JSON.stringify(form));
+      await proceed.click({ timeout: 10000 });
+      await page.waitForLoadState('domcontentloaded');
+      if (page.url() !== url) throw new Error('Preview notice redirected to ' + page.url());
+    } else errors.push(...deferredNoticeErrors);
+    const documentInfo = await page.evaluate(() => ({
+      hasPlayButton: !!document.getElementById('play'),
+      title: document.title,
+      excerpt: document.body?.innerText?.slice(0, 400) || '',
+    }));
+    if (!documentInfo.hasPlayButton)
+      throw new Error('Preview HTML missing #play: ' + JSON.stringify(documentInfo));
     try {
       await page.waitForFunction(() => {
         const status = document.getElementById('asset-status');
