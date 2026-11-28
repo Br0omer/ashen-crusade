@@ -107,11 +107,23 @@ async function smoke(url) {
       if (response.status() >= 400) events.push('HTTP ' + response.status() + ' ' + response.url().slice(0, 150));
     });
     await openPreviewHtml(page, url, errors);
+    // raw.githack presents a one-time consent form before serving HTML to a
+    // fresh browser. Follow only the form that posts back to this exact SHA URL.
+    if (await page.title() === 'External Content Notice | rawgit.hack') {
+      const proceed = page.getByRole('button', { name: 'Open the page', exact: true });
+      const form = await proceed.locator('xpath=ancestor::form').evaluate(element => ({
+        action: element.action, method: element.method.toLowerCase(),
+      }));
+      if (form.action !== url || form.method !== 'post')
+        throw new Error('Unexpected preview notice form: ' + JSON.stringify(form));
+      await proceed.click({ timeout: 10000 });
+      await page.waitForLoadState('domcontentloaded');
+      if (page.url() !== url) throw new Error('Preview notice redirected to ' + page.url());
+    }
     const documentInfo = await page.evaluate(() => ({
       hasPlayButton: !!document.getElementById('play'),
       title: document.title,
       excerpt: document.body?.innerText?.slice(0, 400) || '',
-      links: [...document.querySelectorAll('a')].slice(0, 10).map(a => ({ text: a.textContent?.trim(), href: a.href })),
     }));
     if (!documentInfo.hasPlayButton)
       throw new Error('Preview HTML missing #play: ' + JSON.stringify(documentInfo));
