@@ -116,7 +116,8 @@ function timing(M) {
   assert.deepEqual(Array.from(M.VARIANTS, x => x.id), ['chop', 'thrust']);
   assert.equal(M.VARIANTS[0].label, 'A · Рубящий сверху вниз'); assert.equal(M.VARIANTS[1].label, 'B · Колющий выпад');
   assert.equal(M.CYCLE, CYCLE); assert.equal(M.CYCLE, M.GAME.cooldown);
-  assert.ok(M.REST_AT > .56 && M.REST_AT < M.CYCLE);
+  near(M.REST_AT, .70, 1e-12, 'rest hold starts exactly at .70 (approved .70-.80 window)'); assert.ok(M.REST_AT < M.CYCLE);
+  near(M.CYCLE - M.REST_AT, .10, 1e-12, 'rest hold lasts .10 s up to the .80 loop end');
   assert.deepEqual(Array.from(M.TIMES), [0, .24, .36, .56]);
   M.VARIANTS.forEach((V, v) => {
     assert.deepEqual(Array.from(V.keys, x => x.id), ['stance', 'windup', 'strike', 'return']);
@@ -235,7 +236,10 @@ function smoothness(M) {
     });
     // rest hold: the return settles exactly into the stance pose until the loop restarts
     const s = joints(geometry(M, v, 0));
-    for (let t = M.REST_AT; t < M.CYCLE; t += .005) joints(geometry(M, v, t)).forEach((p, i) => near(dist(p, s[i]), 0, 1e-9, id + ' rest ' + t));
+    // fixed approved window .70-.80 (not derived from REST_AT, so the criterion cannot be loosened by the model); both ends inclusive
+    for (let n = 140; n <= 160; n++) { const t = n * .005; joints(geometry(M, v, t)).forEach((p, i) => near(dist(p, s[i]), 0, 1e-9, id + ' rest ' + t)); }
+    // ...and the pose is still genuinely moving before the window opens
+    const pre = joints(geometry(M, v, .65)); assert.ok(pre.some((p, i) => dist(p, s[i]) > 1e-3), id + ' still settling at .65 (rest does not start early)');
     // no overshoot between neighbouring knots
     const knots = M.VARIANTS[v].knots;
     for (let t = 0; t < M.CYCLE; t += .001) {
