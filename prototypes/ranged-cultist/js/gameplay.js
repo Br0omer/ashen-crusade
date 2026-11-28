@@ -62,7 +62,7 @@ if(k.melee&&p.melee<=0){p.melee=.65;for(let e of enemies)if(hit(p,e,100)&&Math.c
 if(k.ability&&p.ability<=0){p.ability=9;for(let e of enemies)if(hit(p,e,240)){damage(e,85+level*5);interruptShooter(e)}burst(p.x,p.y,'#c6a2ff',50)}
 if(k.heal&&p.heal>0&&p.hp<p.max){p.heal--;p.hp=Math.min(p.max,p.hp+55);burst(p.x,p.y,'#6bdd9e',18)}
 spawn-=dt;
-if(spawn<=0&&enemies.length<85){enemy(pickSpawnType());spawn=Math.max(.23,1.3-t*.004)}
+if(!sandboxMode&&spawn<=0&&enemies.length<85){enemy(pickSpawnType());spawn=Math.max(.23,1.3-t*.004)}
 if(!sandboxMode&&t>100&&!boss){enemy('boss');boss=true}
 for(let s of shots){s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;for(let e of enemies)if(e.hp>0&&hit(s,e,e.r+5)){damage(e,27+level*2);s.life=0;break}}
 shots=shots.filter(s=>s.life>0);

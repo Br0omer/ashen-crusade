@@ -97,6 +97,7 @@ const GAMEPLAY_REPLACEMENTS=[
   ['melee interrupts shooter',["Math.cos(Math.atan2(e.y-p.y,e.x-p.x)-p.angle)>.15)damage(e,60+level*3);","Math.cos(Math.atan2(e.y-p.y,e.x-p.x)-p.angle)>.15){damage(e,60+level*3);interruptShooter(e)}"]],
   ['ability interrupts shooter',["if(hit(p,e,240))damage(e,85+level*5);","if(hit(p,e,240)){damage(e,85+level*5);interruptShooter(e)}"]],
   ['spawn type',["enemy(Math.random()<Math.min(.28,t/200)?'brute':'grunt')","enemy(pickSpawnType())"]],
+  ['no wave spawn in sandbox',["spawn-=dt;if(spawn<=0&&enemies.length<85){enemy(","spawn-=dt;if(!sandboxMode&&spawn<=0&&enemies.length<85){enemy("]],
   ['no boss in sandbox',["if(t>100&&!boss){","if(!sandboxMode&&t>100&&!boss){"]],
   ['shooter branch',["if(e.type==='grunt'){","if(e.type==='shooter'){updateShooter(e,dt)}else if(e.type==='grunt'){"]],
   ['enemy projectiles step',["enemies=enemies.filter(e=>e.hp>0);for(let d of drops)","enemies=enemies.filter(e=>e.hp>0);updateEnemyShots(dt);for(let d of drops)"]]
@@ -662,6 +663,15 @@ async function gameSandbox(){
   g.ev('enemies[0].x=5000');g.update(DT,3);assert.equal(g.json('enemies[0].x')>4000,true,'holding T does not respawn');g.ev('keys.KeyT=false');
   /* no boss in the sandbox even after 100 s */
   g.ev('t=150');g.update();assert.equal(g.json('boss'),false);assert.equal(g.json('enemies.some(e=>e.type==="boss")'),false);
+  /* regression: the wave timer must stay inert in the sandbox even if it reaches zero (real update(), 20 s of simulated time) */
+  const q=await createGame();q.clear();q.elements.get('play-sandbox').onclick();
+  q.ev('p.hp=1e9;p.max=1e9;spawn=0;t=0');   /* spawn=0 would spawn at once outside the sandbox */
+  q.update(DT,1250);
+  assert.ok(q.json('t')>=19.9,'about 20 s of simulated time passed');
+  assert.equal(q.json('sandboxMode'),true);
+  assert.deepEqual(q.json('enemies.map(e=>e.type)'),['shooter','grunt','grunt','grunt'],'sandbox keeps exactly 1 shooter + 3 grunts: no wave enemies');
+  assert.equal(q.json('enemies.length'),4);assert.equal(q.json('boss'),false);assert.equal(q.json('enemies.some(e=>e.type==="boss"||e.type==="brute")'),false);
+  assert.ok(q.json('spawn')<=0,'the countdown still runs (timer unchanged, only the spawn is gated)');
   /* grunts keep their ARCH-06.2 behaviour next to the shooter: contact hit 7, then i-frames 0.4 */
   const c=await createGame();c.clear();c.shooter(3000,-3000,{});c.ev("spawnAt('grunt',10,0)");
   c.update();assert.equal(c.json('p.hp'),93);near(c.json('p.inv'),.4,1e-12,'grunt i-frames');
