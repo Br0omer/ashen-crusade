@@ -111,6 +111,7 @@ async function smoke(url) {
       hasPlayButton: !!document.getElementById('play'),
       title: document.title,
       excerpt: document.body?.innerText?.slice(0, 400) || '',
+      links: [...document.querySelectorAll('a')].slice(0, 10).map(a => ({ text: a.textContent?.trim(), href: a.href })),
     }));
     if (!documentInfo.hasPlayButton)
       throw new Error('Preview HTML missing #play: ' + JSON.stringify(documentInfo));
