@@ -92,12 +92,19 @@ async function smoke(url) {
     // `events` is diagnostic only: it feeds the ready-wait failure message and
     // never affects assertBrowserHealthy(errors) or any pass criterion.
     const events = [];
+    const deferredNoticeErrors = [];
     page.on('pageerror', err => {
       const text = err.message.slice(0, 400);
       errors.push(text); events.push('pageerror: ' + text);
     });
     page.on('requestfailed', request => {
       const text = 'request failed: ' + request.url().slice(0, 150) + ' ' + (request.failure()?.errorText || '');
+      // The provider's notice may cancel its own ad request when we submit
+      // the consent form. Defer only that abort until we know it was a notice.
+      if (/^https:\/\/srv\.carbonads\.net\/ads\//.test(request.url()) &&
+          request.failure()?.errorText === 'net::ERR_ABORTED') {
+        deferredNoticeErrors.push(text); return;
+      }
       errors.push(text); events.push(text);
     });
     page.on('console', msg => {
@@ -119,7 +126,7 @@ async function smoke(url) {
       await proceed.click({ timeout: 10000 });
       await page.waitForLoadState('domcontentloaded');
       if (page.url() !== url) throw new Error('Preview notice redirected to ' + page.url());
-    }
+    } else errors.push(...deferredNoticeErrors);
     const documentInfo = await page.evaluate(() => ({
       hasPlayButton: !!document.getElementById('play'),
       title: document.title,
