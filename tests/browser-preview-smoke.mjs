@@ -29,6 +29,36 @@ export function isRetryableHtmlStatus(status) {
     status === 502 || status === 503 || status === 504;
 }
 
+// Pure formatter for the ready-wait failure. It only describes the state; it
+// never decides whether the smoke passes.
+export function formatReadyDiagnostics({ url, snapshot, snapshotError, events } = {}) {
+  const cut = (value, max) => String(value ?? '').replace(/\s+/g, ' ').slice(0, max);
+  const parts = ['url=' + cut(url, 300)];
+  if (snapshotError) {
+    parts.push('snapshot unavailable: ' + cut(snapshotError, 200));
+  } else if (!snapshot || typeof snapshot !== 'object') {
+    parts.push('snapshot unavailable');
+  } else {
+    const image = snapshot.image;
+    parts.push('document.readyState=' + cut(snapshot.readyState, 40));
+    parts.push(image && typeof image === 'object'
+      ? 'image(complete=' + image.complete + ', naturalWidth=' + image.naturalWidth +
+        ', naturalHeight=' + image.naturalHeight + ', currentSrc=' + cut(image.currentSrc, 300) + ')'
+      : 'image=missing');
+    parts.push(snapshot.status && typeof snapshot.status === 'object' && snapshot.status.present
+      ? 'status="' + cut(snapshot.status.text, 200) + '"'
+      : 'status=missing');
+    parts.push(snapshot.play && typeof snapshot.play === 'object' && snapshot.play.present
+      ? 'play(present, disabled=' + snapshot.play.disabled + ')'
+      : 'play=missing');
+  }
+  const list = Array.isArray(events) ? events : [];
+  parts.push(list.length
+    ? 'browser events(' + list.length + '): ' + list.slice(0, 12).map(e => cut(e, 300)).join('; ')
+    : 'browser events: none');
+  return parts.join(' | ');
+}
+
 async function openPreviewHtml(page, url, errors) {
   // Only transient first-document/CDN errors can be retried. Do not retry
   // JS exceptions, CORS, failed images, or a successful HTML that cannot boot.
@@ -59,15 +89,51 @@ async function smoke(url) {
   const errors = [];
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    page.on('pageerror', err => errors.push(err.message.slice(0, 400)));
-    page.on('requestfailed', request => errors.push(
-      'request failed: ' + request.url().slice(0, 150) + ' ' + (request.failure()?.errorText || '')));
+    // `events` is diagnostic only: it feeds the ready-wait failure message and
+    // never affects assertBrowserHealthy(errors) or any pass criterion.
+    const events = [];
+    page.on('pageerror', err => {
+      const text = err.message.slice(0, 400);
+      errors.push(text); events.push('pageerror: ' + text);
+    });
+    page.on('requestfailed', request => {
+      const text = 'request failed: ' + request.url().slice(0, 150) + ' ' + (request.failure()?.errorText || '');
+      errors.push(text); events.push(text);
+    });
+    page.on('console', msg => {
+      if (msg.type() === 'error') events.push('console error: ' + msg.text().slice(0, 300));
+    });
+    page.on('response', response => {
+      if (response.status() >= 400) events.push('HTTP ' + response.status() + ' ' + response.url().slice(0, 150));
+    });
     await openPreviewHtml(page, url, errors);
-    await page.waitForFunction(() => {
-      const status = document.getElementById('asset-status');
-      const button = document.getElementById('play');
-      return button && !button.disabled && status && status.textContent.includes('загружен');
-    }, null, { timeout: 30000 });
+    try {
+      await page.waitForFunction(() => {
+        const status = document.getElementById('asset-status');
+        const button = document.getElementById('play');
+        return button && !button.disabled && status && status.textContent.includes('загружен');
+      }, null, { timeout: 30000 });
+    } catch (waitError) {
+      let snapshot = null, snapshotError = null;
+      try {
+        snapshot = await page.evaluate(() => {
+          const img = document.getElementById('hero-preview');
+          const status = document.getElementById('asset-status');
+          const play = document.getElementById('play');
+          return {
+            readyState: document.readyState,
+            image: img ? { complete: img.complete, naturalWidth: img.naturalWidth,
+              naturalHeight: img.naturalHeight, currentSrc: img.currentSrc } : null,
+            status: { present: !!status, text: status?.textContent || '' },
+            play: { present: !!play, disabled: play ? play.disabled : null },
+          };
+        });
+      } catch (snapshotFailure) { snapshotError = snapshotFailure.message; }
+      const failure = new Error(waitError.message.split('\n')[0] + ' | Ready diagnostics: ' +
+        formatReadyDiagnostics({ url, snapshot, snapshotError, events }));
+      failure.diagnosticsIncluded = true;
+      throw failure;
+    }
     const ready = await page.evaluate(() => {
       const img = document.getElementById('hero-preview');
       const status = document.getElementById('asset-status');
@@ -93,7 +159,7 @@ async function smoke(url) {
     console.log('PASS Browser smoke: hero loaded, preview displayed, start enabled, game running: ' + url);
   } catch (error) {
     throw new Error('Browser smoke failed: ' + error.message +
-      (errors.length ? ' | Browser events: ' + errors.slice(0, 12).join('; ') : ''));
+      (errors.length && !error.diagnosticsIncluded ? ' | Browser events: ' + errors.slice(0, 12).join('; ') : ''));
   } finally {
     await browser.close();
   }
