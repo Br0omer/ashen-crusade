@@ -276,7 +276,35 @@ function makeEnv(heroOk) {
   };
 }
 
+function isTranslucentColor(value) {
+  if (typeof value !== 'string') return false;
+  const hex = /^#([\da-f]{4}|[\da-f]{8})$/i.exec(value);
+  if (hex) return hex[1].length === 4
+    ? parseInt(hex[1][3], 16) < 15 : parseInt(hex[1].slice(6), 16) < 255;
+  const rgba = /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)$/i.exec(value);
+  return rgba ? Number(rgba[1]) < 1 : value.toLowerCase() === 'transparent';
+}
+
+function assertOnlyShadowsAreTranslucent(commands) {
+  let fillStyle, strokeStyle, ellipseOnly = false;
+  for (const [op, value] of commands) {
+    if (op === 'set:fillStyle') fillStyle = value;
+    if (op === 'set:strokeStyle') strokeStyle = value;
+    if (op === 'beginPath') ellipseOnly = false;
+    if (op === 'ellipse') ellipseOnly = true;
+    if (['arc', 'rect', 'moveTo', 'lineTo', 'bezierCurveTo', 'quadraticCurveTo'].includes(op)) ellipseOnly = false;
+    if (op === 'fill' || op === 'fillRect')
+      assert.ok(!isTranslucentColor(fillStyle) || (op === 'fill' && ellipseOnly),
+        'translucent fill is allowed only for an ellipse shadow: ' + fillStyle + ' / ' + op);
+    if (op === 'stroke' || op === 'strokeRect')
+      assert.ok(!isTranslucentColor(strokeStyle), 'body outlines must be opaque: ' + strokeStyle);
+  }
+}
+
 function viewerBehaviour(M) {
+  assert.throws(() => assertOnlyShadowsAreTranslucent([
+    ['set:fillStyle', 'rgba(10, 20, 30, 0.5)'], ['beginPath'], ['lineTo', 0, 0], ['fill']
+  ]), /translucent fill/, 'semi-transparent body geometry must fail the contract');
   const env = makeEnv(true), E = env.els;
   // the contract used by the CI browser smoke: hero loaded, start enabled, click hides #start, canvas has a size
   assert.ok(!E.play.disabled && E['asset-status'].textContent.includes('загружен'), E['asset-status'].textContent);
@@ -310,6 +338,7 @@ function viewerBehaviour(M) {
     assert.equal(names[0], 'setTransform');
     assert.ok(!names.some(n => /text|Gradient|Shadow|LineDash/i.test(n)), 'no text or effects on the canvas');
     assert.ok(!names.includes('set:globalAlpha') && !names.includes('set:shadowBlur'));
+    assertOnlyShadowsAreTranslucent(a);
     const imgs = a.filter(c => c[0] === 'drawImage');
     assert.equal(imgs.length, 1); assert.equal(imgs[0][1], env.hero);
     near(imgs[0][4], 208 * M.HERO.scale, 1e-9); near(imgs[0][5], 256 * M.HERO.scale, 1e-9);

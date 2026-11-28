@@ -13,7 +13,7 @@ permissions:
 jobs:
   contract-tests:
     name: Character visual contracts
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Checkout repository
@@ -40,7 +40,7 @@ jobs:
     name: Browser preview smoke
     if: github.event_name == 'pull_request'
     needs: contract-tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
       contents: read
