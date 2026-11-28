@@ -107,6 +107,13 @@ async function smoke(url) {
       if (response.status() >= 400) events.push('HTTP ' + response.status() + ' ' + response.url().slice(0, 150));
     });
     await openPreviewHtml(page, url, errors);
+    const documentInfo = await page.evaluate(() => ({
+      hasPlayButton: !!document.getElementById('play'),
+      title: document.title,
+      excerpt: document.body?.innerText?.slice(0, 400) || '',
+    }));
+    if (!documentInfo.hasPlayButton)
+      throw new Error('Preview HTML missing #play: ' + JSON.stringify(documentInfo));
     try {
       await page.waitForFunction(() => {
         const status = document.getElementById('asset-status');
