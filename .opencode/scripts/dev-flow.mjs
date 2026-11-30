@@ -129,18 +129,19 @@ function cleanup() {
 
 function main() {
   const [command, ...extra] = process.argv.slice(2);
-  if (extra.length) throw new Error('Допустимые команды без аргументов: status | check | commit | cleanup.');
+  if (extra.length) throw new Error('Допустимые команды без аргументов: status | test | check | commit | cleanup.');
   if (command === 'status') {
     assertRepo();
     console.log(JSON.stringify({ operation: 'status', branch: git(['branch', '--show-current']),
       workingTree: git(['status', '--short']) }));
   } else if (command === 'cleanup') cleanup();
+  else if (command === 'test') { assertRepo(); checks(); }
   else if (command === 'check') {
     const result = prepare();
     console.log(JSON.stringify({ operation: 'check', branch: result.branch,
       changedFiles: result.paths, spec: result.plan.path, tests: 'PASS' }));
   } else if (command === 'commit') commit();
-  else throw new Error('Допустимые команды: status | check | commit.');
+  else throw new Error('Допустимые команды: status | test | check | commit.');
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { main(); } catch (error) { console.error('Developer Flow BLOCKED: ' + error.message); process.exitCode = 1; }

@@ -4,13 +4,13 @@
  */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { realpathSync, existsSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = 'Br0omer/ashen-crusade';
 const BRANCH_RE = /^(?:test|fix|feature|chore)\/[a-z0-9][a-z0-9._-]{1,63}$/;
-const RESERVED_FILES = new Set(['AGENTS.md', 'opencode.jsonc', 'index.html', 'docs/releases.md']);
+const RESERVED_FILES = new Set(['AGENTS.md', 'opencode.jsonc', 'index.html', 'docs/releases.md', 'scripts/play.py']);
 const RESERVED_DIRS = ['.github/', '.opencode/', 'arch061/', 'arch062/', 'v103/', 'arch03/', 'art01/',
   'arch01/', 'arch02/', 'arch05/', 'v101/', 'v102/', 'releases/', 'js/', 'assets/',
   'art02/', 'art02-fix1/', 'art02-frames/', 'art02-gait-study/', 'art02-armor-study/'];
@@ -42,36 +42,17 @@ export function checkChangedFiles(files) {
 }
 
 
-export function tabletPreviewSection(paths, sha, hasIndex = (path) => existsSync(path)) {
-  if (!Array.isArray(paths) || !/^[0-9a-f]{40}$/i.test(sha))
-    throw new Error('Некорректные входные данные предпросмотра.');
-  const names = [...new Set(paths.map(path => /^prototypes\/([a-z0-9-]+)\//.exec(path)?.[1]).filter(Boolean))];
-  const links = names.filter(name => hasIndex('prototypes/' + name + '/index.html'));
-  if (!links.length) return '';
-  return [
-    '<!-- ashen-tablet-preview:start -->',
-    '## 🎮 Тестирование на планшете',
-    '',
-    ...links.map(name => '- **Открыть ' + name + ':** https://raw.githack.com/' + REPO + '/' + sha + '/prototypes/' + name + '/index.html'),
-    '- **Commit SHA:** `' + sha + '`',
-    '- **Статус ссылки:** UNVERIFIED — URL сформирован; реальную загрузку подтверждает браузерный smoke-test в CI.',
-    '- **Игровая приёмка:** PENDING до проверки владельцем на Galaxy Tab S9+ и Xbox Controller.',
-    '- **Ручная проверка:** герой загружается, кнопка старта доступна, ввод и игровые механики работают.',
-    '<!-- ashen-tablet-preview:end -->',
-  ].join('\n');
-}
-
-export function replaceTabletPreview(body, section) {
+export function removeTabletPreview(body) {
   const start = '<!-- ashen-tablet-preview:start -->';
   const end = '<!-- ashen-tablet-preview:end -->';
   if (!body.includes(start) && !body.includes(end))
-    return section ? body.trimEnd() + '\n\n' + section : body;
+    return body;
   if (body.split(start).length !== 2 || body.split(end).length !== 2 ||
       body.indexOf(end) < body.indexOf(start))
     throw new Error('Повреждён раздел предпросмотра PR; автоматическое обновление остановлено.');
   const updated = body.slice(0, body.indexOf(start)) +
-    (section || '') + body.slice(body.indexOf(end) + end.length);
-  return section ? updated : updated.replace(/\n{3,}/g, '\n\n').trimEnd();
+    body.slice(body.indexOf(end) + end.length);
+  return updated.replace(/\n{3,}/g, '\n\n').trimEnd();
 }
 
 export function checkWorkingTree(porcelain) {
@@ -151,9 +132,8 @@ function ensureMainAncestor() {
 
 function start(name) {
   validateBranch(name); ensureClean();
-  git(['switch', 'main']);
-  git(['pull', '--ff-only', 'origin', 'main']);
-  git(['switch', '-c', name]);
+  git(['fetch', 'origin', 'main']);
+  git(['switch', '--no-track', '-c', name, 'FETCH_HEAD']);
   console.log(JSON.stringify({ operation: 'start', branch: name, base: 'origin/main', result: 'ready_for_developer' }));
 }
 
@@ -179,7 +159,6 @@ function publish() {
   const commits = Number(git(['rev-list', '--count', 'origin/main..HEAD']));
   if (!Number.isInteger(commits) || commits < 1) throw new Error('Нет коммитов в рабочей ветке.');
   const { title, body } = commitDetails(git(['log', '-1', '--format=%B']));
-  const tablet = tabletPreviewSection(paths, git(['rev-parse', 'HEAD']));
   requireGithubCLI();
   runContracts();
   git(['push', '--set-upstream', 'origin', `HEAD:refs/heads/${name}`]);
@@ -187,12 +166,12 @@ function publish() {
   let result;
   const previous = existing.status === 0 ? JSON.parse(existing.stdout) : null;
   if (isOpenPullRequest(previous)) {
-    const updated = replaceTabletPreview(previous.body || '', tablet);
+    const updated = removeTabletPreview(previous.body || '');
     if (updated !== previous.body) run('gh', ['pr', 'edit', name, '--repo', REPO, '--body', updated]);
-    result = previous;
+    result = { url: previous.url };
   } else {
     const url = run('gh', ['pr', 'create', '--repo', REPO, '--base', 'main', '--head', name,
-      '--title', title, '--body', `${body}\n\n---\nАвтоматически создано Git Operator. CI и независимое ревью обязательны. Merge — только по решению владельца.${tablet ? '\n\n' + tablet : ''}`]).stdout.trim();
+      '--title', title, '--body', `${body}\n\n---\nАвтоматически создано Git Operator. CI и независимое ревью обязательны. Merge — только по решению владельца.`]).stdout.trim();
     result = { url };
   }
   console.log(JSON.stringify({ operation: 'publish', branch: name, changedFiles: paths, ...result }));
@@ -212,7 +191,7 @@ function main() {
   assertRepository();
   const [action, ...args] = process.argv.slice(2);
   if (action === 'status' && args.length === 0) {
-    console.log(JSON.stringify({ operation: 'status', branch: branch(), workingTree: git(['status', '--short']) }));
+    console.log(JSON.stringify({ operation: 'status', branch: git(['branch', '--show-current']) || '(detached)', workingTree: git(['status', '--short']) }));
   } else if (action === 'start' && args.length === 0) start(autoBranchName());
   else if (action === 'start' && args.length === 1) start(args[0]);
   else if (action === 'publish' && args.length === 0) publish();
