@@ -15,14 +15,15 @@ Architect — GPT-6.2 Astra (главный чат); Game Designer — Gemini 4 
 ## Границы
 - Согласие в чате — не технический `ask`. Вместо него: точный shell allowlist, запрет защищённых файлов, CI и ручной merge.
 - Developer не меняет принятые сборки, ART-02, root assets, `.github/`, `.opencode/`, секреты и main. Необходимость такого изменения — BLOCKED.
-- Тесты исполняют код ветки (не песочница); CI не заменяет приёмку на Galaxy Tab S9+ с геймпадом. Только облачные LLM, без force-push/rebase/авто-merge.
+- Тесты исполняют код ветки (не песочница); CI не заменяет приёмку на Mac. Только облачные LLM, без force-push/rebase/авто-merge.
 
 ## Первый сквозной тест
 После merge: VS Code → **Git: Pull** → новая сессия Architect. Убедись, что дизайнер вызывается из той же беседы. Далее согласуй регрессионный тест `RB+RT` в одном тике ARCH-062; менять только `tests/` и `docs/increments/`, **не `arch062/`**. До успешного PR, CI и ревью Gemini интеграция Pipeline V2 не считается проверенной.
 
 ## Предпросмотр и проверки
-- `publish` добавляет в игровой PR raw.githack HTTPS-ссылку на полный SHA прототипа; обновляет или удаляет её при новом push.
-- Ссылка — **UNVERIFIED** до CI `Browser preview smoke`: реальный Chromium проверяет героя, Canvas, старт и отсутствие ошибок JS/сети. Игровая приёмка — только на планшете владельца.
+- Открой в VS Code чистую рабочую папку фичи. Нужны Python 3, Node 22, Git и авторизованный gh. Architect создаёт ветку от свежего main. В linked worktree можно начинать с detached HEAD.
+- `python3 scripts/play.py` открывает принятую сцену RC1 в браузере Mac. Для новой фичи используй `python3 scripts/play.py <slug>` в той же папке, где работает Developer. Сервер выбирает свободный локальный порт. После правок обнови страницу; Ctrl+C останавливает сервер.
+- `node .opencode/scripts/dev-flow.mjs test` выполняет локальные контрактные и offline-тесты. Реальный Chromium по SHA по-прежнему запускает GitHub Actions при изменениях прототипов. Владелец проверяет ощущения на Mac, Architect сообщает команду запуска в чате.
 - Gemini проверяет **весь diff** по ограниченным окнам; неполная проверка и ошибка → BLOCKED.
 - `dev-flow.mjs cleanup` удаляет исключительно маленький неотслеживаемый `docs/increments/<ветка>.md.tmp`.
 - После merge повторить проверку B1 PR #14 через `OpenRouter AI review` → `workflow_dispatch` (номер 14).
