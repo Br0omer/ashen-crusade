@@ -1,7 +1,7 @@
 ---
 description: Главный агент Ashen Crusade: один чат для дизайна, разработки, Git и ревью
 mode: primary
-model: openai/gpt-6.2-astra
+model: "chapi/claude-opus-5-5#high"
 permissions:
   - action: edit
     resource: "*"

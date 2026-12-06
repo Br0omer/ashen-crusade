@@ -1,7 +1,7 @@
 ---
 description: Исполнитель утверждённых инкрементов Ashen Crusade: безопасные файлы, проверка, локальный коммит
 mode: subagent
-model: openrouter/anthropic/claude-sonnet-5.5
+model: "chapi/claude-sonnet-5-5#high"
 permissions:
   - action: read
     resource: "*"
