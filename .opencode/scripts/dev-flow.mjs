@@ -85,6 +85,10 @@ function changedFiles(branch) {
   checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...paths]).stdout);
   return paths;
 }
+// A specification on disk is insufficient if Git ignores it or if it is not staged.
+export function checkSpecCoverage(branch, previous, pending) {
+  return checkIncrementFiles(branch, [...new Set([...previous, ...pending])], { requireSpec: true });
+}
 function checks() {
   for (const args of TESTS) {
     run(process.execPath, args, { timeout: args[0].includes('godot-check') ? 600000 : 120000 });
@@ -103,23 +107,27 @@ function prepare() {
     checkWorktreeFiles(resolve('.'), previous);
     checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...previous]).stdout);
   }
-  changedFiles(branch);
+  checkSpecCoverage(branch, previous, changedFiles(branch));
   checkWorktreeFiles(resolve('.'), [incrementSpecPath(branch)]);
   const plan = spec(branch);
   checks();
   // Godot may create .gd.uid files on import: validate the actual final tree.
   const paths = changedFiles(branch);
+  checkSpecCoverage(branch, previous, paths);
   if (spec(branch).text !== plan.text || activeBranch() !== branch)
     throw new Error('Ветка или спецификация изменились при проверке.');
-  return { branch, plan, paths };
+  return { branch, plan, paths, previous };
 }
 function commit() {
-  const { branch, plan, paths } = prepare();
+  const { branch, plan, paths, previous } = prepare();
   // Stage only explicitly validated paths: never git add -A for the whole repository.
   run('git', ['add', '--', ...paths]);
   const staged = run('git', ['diff', '--cached', '--name-only', '-z']).stdout.split('\0').filter(Boolean);
   checkChangedFiles(staged);
-  checkIncrementFiles(branch, staged);
+  checkSpecCoverage(branch, previous, staged);
+  // Read the indexed blob, not merely the working-tree file. Also rejects a staged deletion.
+  const stagedPlan = readIncrementSpec(branch, run('git', ['show', ':' + plan.path]).stdout);
+  if (stagedPlan.text !== plan.text) throw new Error('Спецификация в индексе отличается от проверенной.');
   checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...staged]).stdout);
   const prefix = branch.startsWith('test/') ? 'test' : branch.startsWith('fix/') ? 'fix' : 'feat';
   const title = `${prefix}: ${branch.split('/')[1]}`;

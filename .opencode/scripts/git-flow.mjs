@@ -160,7 +160,9 @@ function publish() {
   const paths = git(['diff', '-z', '--name-only', '--no-renames', '--no-ext-diff', 'origin/main..HEAD']).split('\0').filter(Boolean);
   checkChangedFiles(paths);
   checkIncrementFiles(name, paths, { requireSpec: true });
-  requireV3Spec(resolve('.'), name);
+  const plan = requireV3Spec(resolve('.'), name);
+  if (git(['show', 'HEAD:' + incrementSpecPath(name)]) !== plan)
+    throw new Error('Спецификация не совпадает с коммитом HEAD.');
   checkWorktreeFiles(resolve('.'), paths);
   checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...paths]).stdout);
   const commits = Number(git(['rev-list', '--count', 'origin/main..HEAD']));

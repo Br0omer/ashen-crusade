@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertV3Branch, checkIncrementFiles, checkWorktreeFiles, checkIndexModes, v3SpecPath } from '../.opencode/scripts/pipeline-v3.mjs';
 import { verifyGodotResult, findFeatureTests } from '../.opencode/scripts/godot-check.mjs';
+import { checkSpecCoverage } from '../.opencode/scripts/dev-flow.mjs';
 
 const branch = 'feature/inc-20261208-deadbeef';
 const spec = v3SpecPath(branch);
@@ -27,6 +28,14 @@ test('V3 accepts only the current feature spec and Godot text source paths', () 
     assert.throws(() => checkIncrementFiles(branch, [spec,path]), /защищённые пути/, path);
   assert.throws(() => checkIncrementFiles(branch, [valid[1]], { requireSpec: true }), /спецификации/);
 });
+test('commit requires the current spec in the first staged diff or in earlier commits', () => {
+  const script = 'godot/game/scripts/player.gd';
+  assert.throws(() => checkSpecCoverage(branch, [], [script]), /спецификации/);
+  assert.throws(() => checkSpecCoverage(branch, [], [script, 'docs/increments/feature-other.md']));
+  assert.deepEqual(checkSpecCoverage(branch, [], [spec, script]), [spec, script]);
+  assert.deepEqual(checkSpecCoverage(branch, [spec, script], [script]), [spec, script]);
+  assert.throws(() => checkSpecCoverage(branch, [script], ['godot/game/scenes/main.tscn']), /спецификации/);
+});
 test('guard rejects symlinks, directories as leaf, nonregular and executable Git modes', () => {
   const root = mkdtempSync(join(tmpdir(), 'ashen-v3-'));
   try {
@@ -45,6 +54,20 @@ test('guard rejects symlinks, directories as leaf, nonregular and executable Git
     for (const entry of ['100755 abcd 0\tfile.gd','120000 abcd 0\tfile.gd','160000 abcd 0\tfile.gd','100644 abcd 2\tfile.gd'])
       assert.throws(() => checkIndexModes(entry+'\0'));
   } finally { rmSync(root,{recursive:true,force:true}); }
+});
+// Test-only JSONC reader: ignore comments and trailing commas outside strings.
+// JSON.parse still rejects other invalid syntax; no runtime dependency.
+function parseJsonc(source) {
+  const noComments = source.replace(/"(?:\\[\s\S]|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
+    token => token.startsWith('"') ? token : ' ');
+  const noTrailingCommas = noComments.replace(/"(?:\\[\s\S]|[^"\\])*"|,(?=\s*[}\]])/g,
+    token => token === ',' ? '' : token);
+  return JSON.parse(noTrailingCommas);
+}
+test('JSONC policy parsing preserves URLs, escaped quotes and string content', () => {
+  const config = parseJsonc('{\n // comment\n "url": "https://opencode.ai/config.json", /* block */ "value": "a\\\"//b,}", "list": [1,],\n}');
+  assert.deepEqual(config, { url: 'https://opencode.ai/config.json', value: 'a"//b,}', list: [1] });
+  assert.throws(() => parseJsonc('{"bad": tru/*x*/e}'));
 });
 const root = new URL('../', import.meta.url);
 const rules = name => [...readFileSync(new URL('.opencode/agents/'+name+'.md',root),'utf8')
@@ -74,8 +97,12 @@ test('custom roles are default-deny and only named MCP actions can be approved',
   }
   assert.equal(effective(rules('architect'),'subagent','artist-3d'),'allow');
   assert.equal(effective(rules('artist-3d'),'subagent','developer'),'deny');
-  const config=JSON.parse(readFileSync(new URL('opencode.jsonc',root),'utf8'));
-  assert.ok(config.policies.some(x=>x.action==='experimental.permission.save'&&x.effect==='deny'));
+  const config=parseJsonc(readFileSync(new URL('opencode.jsonc',root),'utf8'));
+  // Managed policy is distinct from agent permissions; available since V2.4.4.
+  // https://opencode.ai/docs/policies/
+  // https://opencode.ai/docs/enterprise/
+  assert.deepEqual(config.policies, [{action:'experimental.permission.save', resource:'*', effect:'deny'}]);
+  assert.ok(!(config.permissions || []).some(x=>x.action==='experimental.permission.save'));
 });
 test('Godot result is blocked on exit errors, engine errors, leaks, timeout and missing test marker',()=>{
   const good={status:0,stdout:'Godot Engine\nASHEN_TEST_PASS\n',stderr:''};

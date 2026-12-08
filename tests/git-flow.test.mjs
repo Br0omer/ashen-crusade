@@ -89,22 +89,26 @@ test('Pipeline V3 allows only exact Git commands from Architect', () => {
     return parsed;
   };
   const architect = rules('architect');
-  // Assert the entire ordered permission list. Later rules can override denies.
-  assert.deepEqual(architect.filter(x => x.action === 'shell'), [
-    { action: 'shell', resource: '*', effect: 'deny' },
-    { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs status', effect: 'allow' },
-    { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs start', effect: 'allow' },
-    { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs publish', effect: 'allow' },
-    { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs report', effect: 'allow' },
+  // Match the entire ordered list; later or wildcard overrides must fail.
+  assert.deepEqual(architect, [
+    { action: '*', resource: '*', effect: 'deny' },
+    { action: 'read', resource: '*', effect: 'allow' },
+    { action: 'glob', resource: '*', effect: 'allow' },
+    { action: 'grep', resource: '*', effect: 'allow' },
+    { action: 'external_directory', resource: '*', effect: 'deny' },
+    ...['*.env', '*.env.*', '*.key', '*.pem', '*.p12', '*.pfx',
+      '*secret*', '*token*', '*password*', '*credential*', '.git/*']
+      .map(resource => ({ action: 'read', resource, effect: 'deny' })),
+    ...['edit', 'shell', 'subagent', 'execute', 'godot_*', 'blender_*',
+      'generate_image', 'generate_video']
+      .map(action => ({ action, resource: '*', effect: 'deny' })),
+    { action: 'question', resource: '*', effect: 'allow' },
+    ...['status', 'start', 'publish', 'report'].map(command => ({
+      action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs ' + command, effect: 'allow',
+    })),
+    ...['game-designer', 'developer', 'artist-3d', 'git-operator']
+      .map(resource => ({ action: 'subagent', resource, effect: 'allow' })),
   ]);
-  assert.deepEqual(architect.filter(x => x.action === 'subagent'), [
-    { action: 'subagent', resource: '*', effect: 'deny' },
-    { action: 'subagent', resource: 'game-designer', effect: 'allow' },
-    { action: 'subagent', resource: 'developer', effect: 'allow' },
-    { action: 'subagent', resource: 'artist-3d', effect: 'allow' },
-    { action: 'subagent', resource: 'git-operator', effect: 'allow' },
-  ]);
-  assert.ok(architect.some(x => x.action === 'edit' && x.resource === '*' && x.effect === 'deny'));
   assert.ok(!architect.some((x) => x.action === 'shell' && x.resource.includes('*') && x.resource !== '*'),
     'No shell pattern may contain a wildcard that could admit chained commands');
 
