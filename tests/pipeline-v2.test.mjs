@@ -62,8 +62,11 @@ test('Developer uses default-deny edits, a safe directory allowlist and fixed co
   const items = rules('developer');
   assert.ok(rule(items, 'edit', '*', 'deny'));
   const editAllows = items.filter(x => x.action === 'edit' && x.effect === 'allow').map(x => x.resource);
-  assert.deepEqual(editAllows, ['tests/**', 'docs/**', 'prototypes/**', 'increments/**', 'arch063/**', 'art03/**']);
-  for (const p of ['docs/releases.md', '*secret*', '*token*', '*.env', '*.env.*',
+  assert.deepEqual(editAllows, ['docs/increments/*.md', 'godot/game/project.godot', 'godot/game/scenes/*.tscn',
+    'godot/game/scripts/*.gd', 'godot/game/scripts/*.gd.uid', 'godot/game/assets/*.tres',
+    'godot/game/assets/*.gdshader', 'godot/game/assets/*.gdshader.uid',
+    'godot/game/tests/features/*_test.gd', 'godot/game/tests/features/*_test.gd.uid']);
+  for (const p of ['*secret*', '*token*', '*.env', '*.env.*',
     '*.pem', '*.key', '*.p12', '*.pfx']) assert.ok(rule(items, 'edit', p, 'deny'), p);
   assert.ok(rule(items, 'shell', '*', 'deny'));
   const shell = items.filter(x => x.action === 'shell' && x.effect === 'allow');
@@ -80,7 +83,7 @@ test('Game Designer is read-only and uses an economical cloud model', () => {
   const raw = agent('game-designer');
   const items = rules('game-designer');
   assert.match(raw, /mode: subagent/);
-  assert.match(raw, /model: openrouter\/google\/gemini-4-hydrogen/);
+  assert.match(raw, /model: "?openrouter\/google\/gemini-4-hydrogen"?/);
   for (const action of ['edit', 'shell', 'subagent']) assert.ok(rule(items, action, '*', 'deny'));
   assert.ok(!items.some(x => x.effect === 'allow' && ['edit', 'shell'].includes(x.action)));
 });

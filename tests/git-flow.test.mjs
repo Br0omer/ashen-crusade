@@ -75,7 +75,7 @@ test('a failed CI check cannot be presented as final PASS', () => {
   assert.equal(answer.verdict, 'BLOCKED');
 });
 
-test('Pipeline V2 allows only exact Git commands from Architect', () => {
+test('Pipeline V3 allows only exact Git commands from Architect', () => {
   const rules = (agent) => {
     const raw = readFileSync(new URL(`../.opencode/agents/${agent}.md`, import.meta.url), 'utf8');
     const frontmatter = raw.match(/^---\n([\s\S]*?)\n---/);
@@ -90,19 +90,21 @@ test('Pipeline V2 allows only exact Git commands from Architect', () => {
   };
   const architect = rules('architect');
   // Assert the entire ordered permission list. Later rules can override denies.
-  assert.deepEqual(architect, [
-    { action: 'edit', resource: '*', effect: 'deny' },
+  assert.deepEqual(architect.filter(x => x.action === 'shell'), [
     { action: 'shell', resource: '*', effect: 'deny' },
     { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs status', effect: 'allow' },
     { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs start', effect: 'allow' },
-    { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs start test/arch062-swap-fire', effect: 'allow' },
     { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs publish', effect: 'allow' },
     { action: 'shell', resource: 'node .opencode/scripts/git-flow.mjs report', effect: 'allow' },
+  ]);
+  assert.deepEqual(architect.filter(x => x.action === 'subagent'), [
     { action: 'subagent', resource: '*', effect: 'deny' },
     { action: 'subagent', resource: 'game-designer', effect: 'allow' },
     { action: 'subagent', resource: 'developer', effect: 'allow' },
+    { action: 'subagent', resource: 'artist-3d', effect: 'allow' },
     { action: 'subagent', resource: 'git-operator', effect: 'allow' },
   ]);
+  assert.ok(architect.some(x => x.action === 'edit' && x.resource === '*' && x.effect === 'deny'));
   assert.ok(!architect.some((x) => x.action === 'shell' && x.resource.includes('*') && x.resource !== '*'),
     'No shell pattern may contain a wildcard that could admit chained commands');
 

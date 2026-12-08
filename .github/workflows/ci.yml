@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -30,8 +32,10 @@ jobs:
         run: node --test tests/openrouter-review.test.mjs
       - name: Git Operator safety tests
         run: node --test tests/git-flow.test.mjs
-      - name: Pipeline V2 role and workflow tests
+      - name: Pipeline specification and role tests
         run: node --test tests/pipeline-v2.test.mjs
+      - name: Pipeline V3 guards, roles and Godot runner tests
+        run: node --test tests/pipeline-v3.test.mjs
       - name: Browser preview offline tests
         run: node --test tests/browser-preview-smoke.test.mjs
 
@@ -77,3 +81,34 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tests/browser-preview-smoke.mjs
+
+
+  godot-headless:
+    name: Godot headless contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (no credentials)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned Godot 4.7.2 Standard
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/ashen-godot"
+          mkdir -p "$dir"
+          curl --fail --location --retry 3 --silent --show-error \
+            'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip' \
+            --output "$dir/godot.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $dir/godot.zip" | sha256sum --check
+          unzip -q "$dir/godot.zip" -d "$dir"
+          chmod +x "$dir/Godot_v4.7.2-stable_linux.x86_64"
+          echo "GODOT_BIN=$dir/Godot_v4.7.2-stable_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Import and run Godot projects and feature tests
+        run: node .opencode/scripts/godot-check.mjs

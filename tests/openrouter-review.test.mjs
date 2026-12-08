@@ -314,3 +314,15 @@ test('B1 approved spec 9619 bytes loads, while optional source context stays bou
   assert.equal(isReadableReviewTextFile({ ...b1, size: -1 },
     APPROVED_SPEC_MAX_BYTES), false);
 });
+
+test('Godot CI job must succeed when present; legacy CI remains supported', () => {
+  const core = { name: 'Character visual contracts', status: 'completed', conclusion: 'success' };
+  const godot = { name: 'Godot headless contracts', status: 'completed', conclusion: 'success' };
+  assert.equal(contractJobsPassed([core, godot]), true);
+  assert.equal(contractJobsPassed([core, { ...godot, conclusion: 'failure' }]), false);
+  assert.equal(contractJobsPassed([core, { ...godot, status: 'in_progress' }]), false);
+  assert.equal(contractJobsPassed([core, { ...godot, conclusion: 'skipped' }]), false);
+  for (const path of ['godot/game/project.godot', 'main.tscn', 'player.gd', 'player.gd.uid', 'material.tres', 'effect.gdshader'])
+    assert.equal(isReviewableSourcePath(path), true, path);
+  assert.equal(isReviewableSourcePath('character.glb'), false);
+});
