@@ -21,9 +21,9 @@ const TESTS = [
   ['.opencode/scripts/godot-check.mjs'],
 ];
 
-function run(program, args, { allowFailure = false } = {}) {
+function run(program, args, { allowFailure = false, timeout = 120000 } = {}) {
   const r = spawnSync(program, args, {
-    encoding: 'utf8', shell: false, timeout: 120000, maxBuffer: 2 * 1024 * 1024,
+    encoding: 'utf8', shell: false, timeout, maxBuffer: 2 * 1024 * 1024,
   });
   if (r.error || (r.status !== 0 && !allowFailure))
     throw new Error(`${program} ${args[0] || ''}: ${(r.stderr || r.stdout || r.error?.message || 'ошибка').slice(-1200)}`);
@@ -87,7 +87,7 @@ function changedFiles(branch) {
 }
 function checks() {
   for (const args of TESTS) {
-    run(process.execPath, args);
+    run(process.execPath, args, { timeout: args[0].includes('godot-check') ? 600000 : 120000 });
     console.log('PASS: node ' + args.join(' '));
   }
 }

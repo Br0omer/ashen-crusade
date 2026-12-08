@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertV3Branch, checkIncrementFiles, checkWorktreeFiles, checkIndexModes } from './pipeline-v3.mjs';
+import { assertV3Branch, checkIncrementFiles, checkWorktreeFiles, checkIndexModes, requireV3Spec } from './pipeline-v3.mjs';
 
 const REPO = 'Br0omer/ashen-crusade';
 const BRANCH_RE = /^(?:test|fix|feature|chore)\/[a-z0-9][a-z0-9._-]{1,63}$/;
@@ -149,7 +149,7 @@ function runContracts() {
     ['--test', 'tests/browser-preview-smoke.test.mjs'],
     ['.opencode/scripts/godot-check.mjs'],
   ]) {
-    const result = run(process.execPath, args);
+    const result = run(process.execPath, args, { timeout: args[0].includes('godot-check') ? 600000 : 120000 });
     if (result.status !== 0) throw new Error('Тест не пройден: ' + args.join(' '));
     console.log('PASS: node ' + args.join(' '));
   }
@@ -160,6 +160,7 @@ function publish() {
   const paths = git(['diff', '-z', '--name-only', '--no-renames', '--no-ext-diff', 'origin/main..HEAD']).split('\0').filter(Boolean);
   checkChangedFiles(paths);
   checkIncrementFiles(name, paths, { requireSpec: true });
+  requireV3Spec(resolve('.'), name);
   checkWorktreeFiles(resolve('.'), paths);
   checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...paths]).stdout);
   const commits = Number(git(['rev-list', '--count', 'origin/main..HEAD']));

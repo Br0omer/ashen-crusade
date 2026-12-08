@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync, lstatSync } from 'node:fs';
 import { resolve, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,6 +18,7 @@ export function verifyGodotResult(result, label, { marker = false } = {}) {
 }
 export function findFeatureTests(root) {
   if (!existsSync(root)) return [];
+  if (!lstatSync(root).isDirectory() || lstatSync(root).isSymbolicLink()) throw new Error('Invalid Godot feature test directory: ' + root);
   const found = [];
   function visit(dir) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -41,9 +42,10 @@ export function runGodotChecks() {
     console.log('PASS: ' + label);
     return output;
   };
-  const version = run(['--version'], 'Godot version');
+  const version = verifyGodotResult(spawnSync(bin, ['--version'], { cwd: ROOT, encoding: 'utf8', shell: false, timeout: 30000 }), 'Godot version');
   if (!/^4\.7\.2\.stable(?:\.|\s|$)/m.test(version))
     throw new Error('Ожидается Godot ' + GODOT_VERSION + ' stable, получено: ' + version.trim());
+  console.log('PASS: Godot version ' + version.trim());
   for (const project of ['godot/smoke', 'godot/game']) {
     const path = resolve(ROOT, project);
     run(['--headless', '--path', path, '--editor', '--import'], project + ' import');
