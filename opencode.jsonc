@@ -1,4 +1,11 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "default_agent": "architect"
+  "default_agent": "architect",
+  "policies": [
+    {
+      "action": "experimental.permission.save",
+      "resource": "*",
+      "effect": "deny"
+    }
+  ]
 }

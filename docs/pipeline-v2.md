@@ -1,4 +1,4 @@
-# Pipeline V2 — один чат OpenCode
+# Pipeline V2 — исторический HTML/Canvas-пайплайн
 
 Pipeline V2 проверен на первых игровых инкрементах. CI не проверяет сам клиент OpenCode, а игровая приёмка остаётся у владельца.
 
@@ -6,7 +6,7 @@ Pipeline V2 проверен на первых игровых инкремент
 Architect — Claude Opus 5.5 High через Chapi; Developer — Claude Sonnet 5.5 High через Chapi; Game Designer и Git Operator — Gemini 4 Hydrogen через OpenRouter; Reviewer + QA — Gemini в GitHub Actions через OpenRouter. Chapi настроен локально; API-ключи не хранятся в репозитории. Цель — $100/мес., изображения отдельно.
 
 ## Переход на 3D
-Существующий процесс ниже относится к HTML/Canvas и сохраняется для исторических сборок. Текущий этап — `docs/3d-migration.md`: Godot/Blender и диагностика MCP. До отдельной адаптации dev-flow/git-flow, правил агентов и тестов не запускать 3D-инкремент старым HTML-пайплайном. CI пока не проверяет Godot.
+Архивная инструкция. Для Godot применяется кандидат `docs/pipeline-v3.md` после его согласования и merge. Старые HTML-сборки и их проверки сохраняются. Не запускать V2 для новых игровых инкрементов.
 
 ## Один инкремент
 1. Architect для игровых идей вызывает Designer, задаёт тебе вопросы в том же чате; для багов дизайнер необязателен.
