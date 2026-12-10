@@ -7,6 +7,7 @@ import { readFileSync, realpathSync, existsSync, lstatSync, unlinkSync } from 'n
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateBranch, checkChangedFiles, incrementSpecPath } from './git-flow.mjs';
+import { assertV3Branch, checkIncrementFiles, checkWorktreeFiles, checkIndexModes } from './pipeline-v3.mjs';
 
 const REPO = 'Br0omer/ashen-crusade';
 const TESTS = [
@@ -15,12 +16,14 @@ const TESTS = [
   ['--test', 'tests/openrouter-review.test.mjs'],
   ['--test', 'tests/git-flow.test.mjs'],
   ['--test', 'tests/pipeline-v2.test.mjs'],
+  ['--test', 'tests/pipeline-v3.test.mjs'],
   ['--test', 'tests/browser-preview-smoke.test.mjs'],
+  ['.opencode/scripts/godot-check.mjs'],
 ];
 
-function run(program, args, { allowFailure = false } = {}) {
+function run(program, args, { allowFailure = false, timeout = 120000 } = {}) {
   const r = spawnSync(program, args, {
-    encoding: 'utf8', shell: false, timeout: 120000, maxBuffer: 2 * 1024 * 1024,
+    encoding: 'utf8', shell: false, timeout, maxBuffer: 2 * 1024 * 1024,
   });
   if (r.error || (r.status !== 0 && !allowFailure))
     throw new Error(`${program} ${args[0] || ''}: ${(r.stderr || r.stdout || r.error?.message || 'ошибка').slice(-1200)}`);
@@ -37,7 +40,7 @@ function assertRepo() {
 }
 function activeBranch() {
   const branch = git(['branch', '--show-current']);
-  return validateBranch(branch); // main, detached HEAD and unexpected names cannot commit
+  return assertV3Branch(validateBranch(branch)); // only V3 feature branches can commit
 }
 export function changedStatusPaths(status) {
   if (typeof status !== 'string') throw new Error('Некорректный git status.');
@@ -72,33 +75,60 @@ function spec(branch) {
   const path = incrementSpecPath(branch);
   return readIncrementSpec(branch, readFileSync(path, 'utf8'));
 }
-function changedFiles() {
+function changedFiles(branch) {
   const raw = run('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all']).stdout;
   const paths = changedStatusPaths(raw);
   if (!paths.length) throw new Error('Нет изменений для коммита.');
   checkChangedFiles(paths);
+  checkIncrementFiles(branch, paths);
+  checkWorktreeFiles(resolve('.'), paths);
+  checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...paths]).stdout);
   return paths;
+}
+// A specification on disk is insufficient if Git ignores it or if it is not staged.
+export function checkSpecCoverage(branch, previous, pending) {
+  return checkIncrementFiles(branch, [...new Set([...previous, ...pending])], { requireSpec: true });
 }
 function checks() {
   for (const args of TESTS) {
-    run(process.execPath, args);
+    run(process.execPath, args, { timeout: args[0].includes('godot-check') ? 600000 : 120000 });
     console.log('PASS: node ' + args.join(' '));
   }
 }
 function prepare() {
   assertRepo();
   const branch = activeBranch();
+  const ancestor = run('git', ['merge-base', '--is-ancestor', 'origin/main', 'HEAD'], { allowFailure: true });
+  if (ancestor.status !== 0) throw new Error('Ветка не основана на локальном origin/main.');
+  const previous = run('git', ['diff', '--name-only', '-z', '--no-renames', 'origin/main..HEAD']).stdout.split('\0').filter(Boolean);
+  if (previous.length) {
+    checkChangedFiles(previous);
+    checkIncrementFiles(branch, previous, { requireSpec: true });
+    checkWorktreeFiles(resolve('.'), previous);
+    checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...previous]).stdout);
+  }
+  checkSpecCoverage(branch, previous, changedFiles(branch));
+  checkWorktreeFiles(resolve('.'), [incrementSpecPath(branch)]);
   const plan = spec(branch);
-  const paths = changedFiles();
   checks();
-  return { branch, plan, paths };
+  // Godot may create .gd.uid files on import: validate the actual final tree.
+  const paths = changedFiles(branch);
+  checkSpecCoverage(branch, previous, paths);
+  if (spec(branch).text !== plan.text || activeBranch() !== branch)
+    throw new Error('Ветка или спецификация изменились при проверке.');
+  return { branch, plan, paths, previous };
 }
 function commit() {
-  const { branch, plan, paths } = prepare();
+  const { branch, plan, paths, previous } = prepare();
   // Stage only explicitly validated paths: never git add -A for the whole repository.
   run('git', ['add', '--', ...paths]);
   const staged = run('git', ['diff', '--cached', '--name-only', '-z']).stdout.split('\0').filter(Boolean);
   checkChangedFiles(staged);
+  checkSpecCoverage(branch, previous, staged);
+  // Read the indexed blob, not merely the working-tree file. Also rejects a staged deletion.
+  const stagedPlan = readIncrementSpec(branch, run('git', ['show', ':' + plan.path]).stdout);
+  if (stagedPlan.text !== plan.text) throw new Error('Спецификация в индексе отличается от проверенной.');
+  checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...staged]).stdout);
   const prefix = branch.startsWith('test/') ? 'test' : branch.startsWith('fix/') ? 'fix' : 'feat';
   const title = `${prefix}: ${branch.split('/')[1]}`;
   const message = `Цель: ${plan.goal}\n\nСогласованное ТЗ: ${plan.path}.\nКритерии и проверки: см. приложенный документ инкремента.\n\nВыполнены: ${TESTS.map(x => 'node ' + x.join(' ')).join('; ')}.\nИзменённые файлы: ${staged.join(', ').slice(0, 850)}.`;

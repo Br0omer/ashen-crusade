@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertV3Branch, checkIncrementFiles, checkWorktreeFiles, checkIndexModes, requireV3Spec } from './pipeline-v3.mjs';
 
 const REPO = 'Br0omer/ashen-crusade';
 const BRANCH_RE = /^(?:test|fix|feature|chore)\/[a-z0-9][a-z0-9._-]{1,63}$/;
@@ -131,7 +132,7 @@ function ensureMainAncestor() {
 }
 
 function start(name) {
-  validateBranch(name); ensureClean();
+  assertV3Branch(name); ensureClean();
   git(['fetch', 'origin', 'main']);
   git(['switch', '--no-track', '-c', name, 'FETCH_HEAD']);
   console.log(JSON.stringify({ operation: 'start', branch: name, base: 'origin/main', result: 'ready_for_developer' }));
@@ -144,23 +145,32 @@ function runContracts() {
     ['--test', 'tests/openrouter-review.test.mjs'],
     ['--test', 'tests/git-flow.test.mjs'],
     ['--test', 'tests/pipeline-v2.test.mjs'],
+    ['--test', 'tests/pipeline-v3.test.mjs'],
     ['--test', 'tests/browser-preview-smoke.test.mjs'],
+    ['.opencode/scripts/godot-check.mjs'],
   ]) {
-    const result = run(process.execPath, args);
+    const result = run(process.execPath, args, { timeout: args[0].includes('godot-check') ? 600000 : 120000 });
     if (result.status !== 0) throw new Error('Тест не пройден: ' + args.join(' '));
     console.log('PASS: node ' + args.join(' '));
   }
 }
 
 function publish() {
-  const name = validateBranch(branch()); ensureClean(); ensureMainAncestor();
-  const paths = git(['diff', '-z', '--name-only', '--no-ext-diff', 'origin/main..HEAD']).split('\0').filter(Boolean);
+  const name = assertV3Branch(branch()); ensureClean(); ensureMainAncestor();
+  const paths = git(['diff', '-z', '--name-only', '--no-renames', '--no-ext-diff', 'origin/main..HEAD']).split('\0').filter(Boolean);
   checkChangedFiles(paths);
+  checkIncrementFiles(name, paths, { requireSpec: true });
+  const plan = requireV3Spec(resolve('.'), name);
+  if (git(['show', 'HEAD:' + incrementSpecPath(name)]) !== plan)
+    throw new Error('Спецификация не совпадает с коммитом HEAD.');
+  checkWorktreeFiles(resolve('.'), paths);
+  checkIndexModes(run('git', ['ls-files', '-s', '-z', '--', ...paths]).stdout);
   const commits = Number(git(['rev-list', '--count', 'origin/main..HEAD']));
   if (!Number.isInteger(commits) || commits < 1) throw new Error('Нет коммитов в рабочей ветке.');
   const { title, body } = commitDetails(git(['log', '-1', '--format=%B']));
   requireGithubCLI();
   runContracts();
+  ensureClean(); // Godot import must not leave new uncommitted UID files.
   git(['push', '--set-upstream', 'origin', `HEAD:refs/heads/${name}`]);
   const existing = run('gh', ['pr', 'view', name, '--repo', REPO, '--json', 'number,url,state,body'], { allowFailure: true });
   let result;
@@ -193,10 +203,9 @@ function main() {
   if (action === 'status' && args.length === 0) {
     console.log(JSON.stringify({ operation: 'status', branch: git(['branch', '--show-current']) || '(detached)', workingTree: git(['status', '--short']) }));
   } else if (action === 'start' && args.length === 0) start(autoBranchName());
-  else if (action === 'start' && args.length === 1) start(args[0]);
   else if (action === 'publish' && args.length === 0) publish();
   else if (action === 'report' && args.length === 0) report();
-  else throw new Error('Допустимые команды: status | start [branch] | publish | report.');
+  else throw new Error('Допустимые команды: status | start | publish | report.');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
