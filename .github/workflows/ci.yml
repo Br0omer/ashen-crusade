@@ -38,6 +38,8 @@ jobs:
         run: node --test tests/pipeline-v3.test.mjs
       - name: Browser preview offline tests
         run: node --test tests/browser-preview-smoke.test.mjs
+      - name: Asset package and trusted reviewer contracts
+        run: node --test tests/asset-pipeline.test.mjs
 
 
   browser-preview:
