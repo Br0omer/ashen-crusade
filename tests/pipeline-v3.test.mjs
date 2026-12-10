@@ -21,7 +21,7 @@ test('V3 accepts only the current feature spec and Godot text source paths', () 
     'docs/roadmap.md','docs/increments/feature-other.md','tests/arch062-contract.cjs',
     'arch062/js/gameplay.js','prototypes/combat-integration/js/gameplay.js',
     'godot/smoke/main.tscn','godot/game/.gitignore','godot/game/.godot/cache',
-    'godot/game/assets/model.glb','godot/game/assets/model.blend','godot/game/assets/tex.png',
+    'godot/game/assets/model.glb','godot/game/assets/model.blend','godot/game/assets/tex.png','godot/game/assets/imported/cube/v001/material.tres',
     'godot/game/scripts/secret.gd','godot/game/scripts/../project.godot',
     'godot/game/scripts/.hidden.gd','godot/game/scripts/link/../../main.gd',
     'godot/game/tests/features/helper.gd','godot/game/scripts/bad.gd\n','godot/game/scripts/unknown.js'])
@@ -93,6 +93,7 @@ test('custom roles are default-deny and only named MCP actions can be approved',
     assert.equal(effective(r,'blender_get_scene_info'),name==='artist-3d'?'ask':'deny',name);
     assert.equal(effective(r,'edit','godot/game/scenes/main.tscn'),name==='developer'?'allow':'deny',name);
     assert.equal(effective(r,'edit','godot/game/assets/model.glb'),'deny',name);
+    assert.equal(effective(r,'edit','godot/game/assets/imported/cube/v001/material.tres'),'deny',name);
     assert.equal(effective(r,'read','/Users/test/.config/opencode/chapi.key'),'deny',name);
   }
   assert.equal(effective(rules('architect'),'subagent','artist-3d'),'allow');

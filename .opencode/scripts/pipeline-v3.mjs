@@ -28,7 +28,7 @@ export function checkIncrementFiles(name, paths, { requireSpec = false } = {}) {
   const spec = v3SpecPath(name);
   if (!Array.isArray(paths) || !paths.length) throw new Error('Нет изменений для инкремента.');
   const blocked = paths.filter(p => typeof p !== 'string' ||
-    /[\x00-\x20\x7f]/.test(p) || privateName.test(p) || !(p === spec || p === 'godot/game/project.godot' ||
+    /[\x00-\x20\x7f]/.test(p) || /^godot\/game\/assets\/imported\//i.test(p) || privateName.test(p) || !(p === spec || p === 'godot/game/project.godot' ||
       rules.some(r => r.test(p))));
   if (blocked.length) throw new Error('Pipeline V3: защищённые пути или бинарные ассеты: ' + blocked.join(', '));
   if (requireSpec && !paths.includes(spec)) throw new Error('Нет спецификации текущего инкремента: ' + spec);

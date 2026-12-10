@@ -1,3 +1,5 @@
+import { classifyAssetPR } from './asset-review-core.mjs';
+import { inspectAssetPR } from './asset-review.mjs';
 import { blockedReview, buildReviewMessages, ciCommitMatchesHead, contractJobsPassed, describeOpenRouterFailure, isReviewableSourcePath, isReadableReviewTextFile, SOURCE_CONTEXT_MAX_BYTES, APPROVED_SPEC_MAX_BYTES, MODEL_GENERATION_SETTINGS, parseReview, prepareReviewChunks, combineReviewChunks, renderComment, validateApprovedSpec, ReviewBlocked } from './review-core.mjs';
 
 const repo = process.env.GITHUB_REPOSITORY;
@@ -71,14 +73,15 @@ async function ciRunCoversCurrentHead(run, pr) {
   }
 }
 
-async function ciJobsVerified(run) {
+async function ciJobsVerified(run, requireGodot = false) {
   if (run?.conclusion !== 'success' || !Number.isInteger(run.id)) return false;
   const result = await github(`${prefix}/actions/runs/${run.id}/jobs?per_page=100`);
   if (!Array.isArray(result.jobs) || result.total_count > 100) return false;
-  return contractJobsPassed(result.jobs);
+  return contractJobsPassed(result.jobs) && (!requireGodot || result.jobs.some(j => j.name === 'Godot headless contracts' && j.status === 'completed' && j.conclusion === 'success'));
 }
 
 async function getCi(pr) {
+  const requireGodot = pr.head.ref.startsWith('asset/');
   if (event.workflow_run) {
     const run = event.workflow_run;
     // Never report CI from an older PR head as a test of the current commit.
@@ -89,7 +92,7 @@ async function getCi(pr) {
     if (!(await ciRunCoversCurrentHead(run, pr))) {
       return { conclusion: 'stale', url: run.html_url };
     }
-    return { conclusion: await ciJobsVerified(run) ? 'success' : 'unverified', url: run.html_url };
+    return { conclusion: await ciJobsVerified(run, requireGodot) ? 'success' : 'unverified', url: run.html_url };
   }
 
   // Manual rechecks are permitted only when the corresponding PR CI is verified.
@@ -104,7 +107,7 @@ async function getCi(pr) {
     }
   }
   return matching
-    ? { conclusion: await ciJobsVerified(matching) ? 'success' : 'unverified', url: matching.html_url }
+    ? { conclusion: await ciJobsVerified(matching, requireGodot) ? 'success' : 'unverified', url: matching.html_url }
     : { conclusion: 'unverified', url: '' };
 }
 
@@ -150,14 +153,14 @@ async function sourceContext(files, pr) {
   return sources.join('\n\n');
 }
 
-async function requestReview(pr, files, diff, context, scope, approvedSpec) {
+async function requestReview(pr, files, diff, context, scope, approvedSpec, verifiedAssetPackage = null) {
   const [agents, roadmap, releases] = await Promise.all([
     readFile('AGENTS.md', 'utf8'),
     readFile('docs/roadmap.md', 'utf8'),
     readFile('docs/releases.md', 'utf8'),
   ]);
   const messages = buildReviewMessages({ pr, files, diff, sources: context, agents, roadmap,
-    releases, scope, approvedSpec });
+    releases, scope, approvedSpec, verifiedAssetPackage });
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -240,8 +243,15 @@ if (ci.conclusion !== 'success') {
 } else {
   try {
     const files = await getAllChangedFiles(pr.number);
-    const windows = prepareReviewChunks(files);
+    if (!Number.isInteger(pr.changed_files) || files.length !== pr.changed_files)
+      throw new ReviewBlocked('GitHub не вернул полный inventory файлов PR.');
+    const asset = classifyAssetPR(pr.head.ref, files);
+    // Missing patches still block every text file. Only the exact binary inventory of
+    // an isolated, byte-verified and owner-accepted package is handled separately.
+    const windows = prepareReviewChunks(asset ? asset.textFiles : files);
+    const assetEvidence = asset ? await inspectAssetPR({ github, prefix, owner, pr, pkg: asset }) : null;
     const approvedSpec = await loadApprovedIncrementSpecs(files, pr);
+    if (asset && !approvedSpec) throw new ReviewBlocked('Asset package: отсутствует полная спецификация.');
     const inventory = files.map(f => ({ path: f.filename, status: f.status }));
     const results = [];
     for (let i = 0; i < windows.length; i++) {
@@ -251,7 +261,7 @@ if (ci.conclusion !== 'success') {
         // Context only for the active window. The complete approved spec is always
         // present as a separate field and cannot be silently lost to the size cap.
         const context = await sourceContext(windows[i].files, pr);
-        results.push(await requestReview(pr, windows[i].files, windows[i].diff, context, scope, approvedSpec));
+        results.push(await requestReview(pr, windows[i].files, windows[i].diff, context, scope, approvedSpec, assetEvidence));
       } catch (error) {
         // Fail closed: one rejected/unfinished review cannot turn the full PR green.
         results.push(blockedReview('Окно ' + (i + 1) + '/' + windows.length + ': ' +
@@ -263,14 +273,30 @@ if (ci.conclusion !== 'success') {
     review = combineReviewChunks(results);
     if (results.length !== windows.length && review.verdict !== 'BLOCKED')
       review = blockedReview('Не все окна diff проверены.');
+    if (assetEvidence) {
+      review.summary = ('Asset PR: проверены Git-байты, SHA256, заголовок/JSON GLB, import settings и личная приёмка владельца по head/base; AI проверяет только текст, не геометрию, анимацию или правообладание. ' + review.summary).slice(0, 1900);
+      review.manualChecks = ['Визуальная и лицензионная приёмка владельца подтверждена для точных head/base: ' + assetEvidence.head + ' / ' + assetEvidence.base + '. Не переиспользовать после обновления.', ...review.manualChecks].slice(0, 8);
+    }
   } catch (error) {
     review = blockedReview(error instanceof ReviewBlocked ? error.message : `Ревью не выполнено: ${error.message}`);
   }
 }
 // A new push during a multi-window review must not produce an approval for an older head.
 const latestPr = await github(`${prefix}/pulls/${pr.number}`);
-if (latestPr.head.sha !== pr.head.sha) {
+if (latestPr.head.sha !== pr.head.sha || (pr.head.ref.startsWith('asset/') && latestPr.base.sha !== pr.base.sha)) {
   console.log('PR head изменился во время независимого ревью; старый SHA не публикуем.');
   process.exit(0);
+}
+// Asset approval may be revoked while the model is responding. Re-read the owner decision
+// and immutable package on the same head/base before publishing a successful verdict.
+if (pr.head.ref.startsWith('asset/') && review.verdict === 'PASS') {
+  try {
+    const asset = classifyAssetPR(pr.head.ref, await getAllChangedFiles(pr.number));
+    await inspectAssetPR({ github, prefix, owner, pr: latestPr, pkg: asset });
+    const finalPr = await github(prefix + '/pulls/' + pr.number);
+    if (finalPr.head.sha !== pr.head.sha || finalPr.base.sha !== pr.base.sha || finalPr.state !== 'open') process.exit(0);
+  } catch (error) {
+    review = blockedReview(error instanceof ReviewBlocked ? error.message : 'Asset package: финальная приёмка не подтверждена');
+  }
 }
 await publish(pr, review, ci);

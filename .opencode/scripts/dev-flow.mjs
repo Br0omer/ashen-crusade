@@ -18,6 +18,7 @@ const TESTS = [
   ['--test', 'tests/pipeline-v2.test.mjs'],
   ['--test', 'tests/pipeline-v3.test.mjs'],
   ['--test', 'tests/browser-preview-smoke.test.mjs'],
+  ['--test', 'tests/asset-pipeline.test.mjs'],
   ['.opencode/scripts/godot-check.mjs'],
 ];
 

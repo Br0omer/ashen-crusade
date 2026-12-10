@@ -51,6 +51,7 @@ export function runGodotChecks() {
     run(['--headless', '--path', path, '--editor', '--import'], project + ' import');
     run(['--headless', '--path', path, '--quit-after', '2'], project + ' main scene');
     if (project === 'godot/game') {
+      run(['--headless', '--path', path, '--script', 'res://tests/asset_import_test.gd'], 'godot/game imported asset scenes', { marker: true });
       for (const file of findFeatureTests(join(path, 'tests/features'))) {
         const res = 'res://' + relative(path, file).split(sep).join('/');
         run(['--headless', '--path', path, '--script', res], res, { marker: true });
