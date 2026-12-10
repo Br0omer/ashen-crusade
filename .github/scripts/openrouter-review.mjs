@@ -243,6 +243,8 @@ if (ci.conclusion !== 'success') {
 } else {
   try {
     const files = await getAllChangedFiles(pr.number);
+    if (!Number.isInteger(pr.changed_files) || files.length !== pr.changed_files)
+      throw new ReviewBlocked('GitHub не вернул полный inventory файлов PR.');
     const asset = classifyAssetPR(pr.head.ref, files);
     // Missing patches still block every text file. Only the exact binary inventory of
     // an isolated, byte-verified and owner-accepted package is handled separately.

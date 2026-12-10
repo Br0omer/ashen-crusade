@@ -10,6 +10,11 @@ export async function inspectAssetPR({ github, prefix, owner, pr, pkg }) {
     if (data.truncated || !Array.isArray(data.tree)) throw new ReviewBlocked('Asset package: неполное Git tree');
     return new Map(data.tree.map(x => [x.path, x]));
   };
+  if (!pkg || !/^[0-9a-f]{40}$/.test(pr.head.sha) || !/^[0-9a-f]{40}$/.test(pr.base.sha))
+    throw new ReviewBlocked('Asset package: недействительные head/base или inventory');
+  const comparison = await github(prefix + '/compare/' + pr.base.sha + '...' + pr.head.sha);
+  if (comparison.status !== 'ahead' || comparison.merge_base_commit?.sha !== pr.base.sha)
+    throw new ReviewBlocked('Asset package: рабочая ветка должна включать текущий base main. Обновите её и повторите CI/приёмку.');
   const [headTree, baseTree] = await Promise.all([treeFor(pr.head.sha), treeFor(pr.base.sha)]);
   const paths = [pkg.manifest, pkg.spec, pkg.runtime, pkg.import, ...(pkg.hasSource ? [pkg.source] : [])];
   const blobs = new Map();

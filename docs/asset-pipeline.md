@@ -65,7 +65,7 @@ git status --short --branch
 
 ## Независимое ревью и ручная приёмка
 1. Unprivileged Contract tests запускает прежние тесты, asset pipeline unit tests и Godot headless import. Новый protected asset_import_test.gd загружает и инстанцирует каждую принятую модель, проверяет наличие MeshInstance3D и освобождает ноды; отсутствие моделей допустимо только для инфраструктуры/пустой базы. Проверка не оценивает качество визуала, материалов или анимации.
-2. Trusted default-branch reviewer с credentials не запускает код PR/Blender/Godot. Проверяет полный inventory одного пакета, added only, отсутствие коллизии в base, mode 100644, реальные Git blobs на head, размер, SHA256 и GLB header/JSON, встроенный buffer, именованные анимации и параметры .import. BLEND magic лишь грубая проверка. Неполные данные — BLOCKED. SHA256 не доказывает безопасность или лицензию.
+2. Trusted default-branch reviewer с credentials не запускает код PR/Blender/Godot. Проверяет полный inventory одного пакета, added only, включение актуального base main в head, отсутствие коллизии в base, mode 100644, реальные Git blobs на head, размер, SHA256 и GLB header/JSON, встроенный buffer, именованные анимации и параметры .import. BLEND magic лишь грубая проверка. Неполные данные — BLOCKED. SHA256 не доказывает безопасность или лицензию.
 3. Только владелец GitHub Br0omer после проверки модели/исходников, соответствия версии, права публичного распространения и CI оставляет отдельный комментарий с точными полными SHA (одна строка, без Markdown):
 ```text
 ASSET_ACCEPT <40-hex-head> <40-hex-base>

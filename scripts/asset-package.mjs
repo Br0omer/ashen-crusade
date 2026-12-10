@@ -2,7 +2,7 @@
 // Owner-only tool. Reads prepared local files; never changes Git, assets, or settings.
 // Run from repository root, not from an AI agent's unrestricted shell.
 import { readFileSync, lstatSync, realpathSync } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assetPaths, parseManifest, verifyAssetBytes, sha256, ASSET_MAX_BYTES } from '../.github/scripts/asset-review-core.mjs';
 

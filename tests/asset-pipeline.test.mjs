@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assetPaths, classifyAssetPR, parseManifest, inspectGlb, verifyAssetBytes, sha256, assetOwnerDecision } from '../.github/scripts/asset-review-core.mjs';
 import { inspectAssetPR } from '../.github/scripts/asset-review.mjs';
+import { prepareReviewChunks } from '../.github/scripts/review-core.mjs';
 import { createHash } from 'node:crypto';
 
 const branch = 'asset/test-cube-v001';
@@ -40,6 +41,10 @@ test('asset PR is isolated, append-only, exactly one version; ordinary text revi
   assert.throws(()=>assetPaths('asset/../x-v001'));
   assert.throws(()=>assetPaths('asset/test-v000'));
   assert.equal(pkg.hasSource,true);
+  assert.doesNotThrow(()=>prepareReviewChunks(pkg.textFiles));
+  const missingText = classifyAssetPR(branch,[...inventory(p.manifest,p.spec,p.runtime),{filename:p.import,status:'added'}]);
+  assert.throws(()=>prepareReviewChunks(missingText.textFiles),/текстового diff/);
+  assert.throws(()=>prepareReviewChunks([{filename:'unrelated.bin',status:'added'}]),/текстового diff/);
   assert.deepEqual(pkg.binaryFiles,[p.runtime,p.source]);
   assert.equal(classifyAssetPR(branch,inventory(p.manifest,p.spec,p.runtime,p.import)).hasSource,false);
 });
@@ -73,8 +78,9 @@ test('trusted GitHub verification checks raw blobs, modes, base collisions and o
   const sha=(bytes)=>createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   const items=[...map].map(([path,bytes])=>({path,mode:'100644',type:'blob',size:bytes.length,sha:sha(bytes)}));
   const pr={number:1,head:{sha:'a'.repeat(40)},base:{sha:'b'.repeat(40)}};
-  let approve=true, collision=false, mode='100644', corrupt=false;
+  let approve=true, collision=false, mode='100644', corrupt=false, staleBase=false;
   const github=async path=>{
+    if(path.includes('/compare/'))return {status:staleBase?'diverged':'ahead',merge_base_commit:{sha:pr.base.sha}};
     if(path.includes('/git/commits/'))return {tree:{sha:path.endsWith(pr.head.sha)?'head':'base'}};
     if(path.includes('/git/trees/head'))return {tree:items.map(x=>x.path===p.runtime?{...x,mode}:x)};
     if(path.includes('/git/trees/base'))return {tree:collision?[items[0]]:[]};
@@ -88,6 +94,7 @@ test('trusted GitHub verification checks raw blobs, modes, base collisions and o
   const args={github,prefix:'/repos/Br0omer/ashen-crusade',owner:'Br0omer',pr,pkg};
   assert.equal((await inspectAssetPR(args)).ownerAccepted,true);
   approve=false;await assert.rejects(inspectAssetPR(args),/ASSET_ACCEPT/);approve=true;
+  staleBase=true;await assert.rejects(inspectAssetPR(args),/base main/);staleBase=false;
   collision=true;await assert.rejects(inspectAssetPR(args),/base/);collision=false;
   mode='120000';await assert.rejects(inspectAssetPR(args),/Git mode/);mode='100644';
   corrupt=true;await assert.rejects(inspectAssetPR(args),/Git blob/);

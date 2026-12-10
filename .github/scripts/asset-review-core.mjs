@@ -9,7 +9,7 @@ const MAX_IMPORT = 16384;
 const fail = message => { throw new ReviewBlocked('Asset package: ' + message); };
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const isObject = x => x !== null && typeof x === 'object' && !Array.isArray(x);
-const textField = (x, max = 500) => typeof x === 'string' && x.trim().length > 0 && x.length <= max && !/[\u0000-\u001f]/.test(x);
+const textField = (x, max = 500) => typeof x === 'string' && x.trim().length > 0 && x.length <= max && !/[\u0000-\u001f]/.test(x) && !/^REPLACE_WITH_/i.test(x.trim());
 const governed = p => typeof p === 'string' && (/^art3d\//i.test(p) ||
   /^godot\/game\/assets\/imported\//i.test(p) || /\.(?:blend|glb)(?:\.import)?$/i.test(p));
 
