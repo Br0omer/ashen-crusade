@@ -54,9 +54,6 @@ permissions:
   - action: "edit"
     resource: "*"
     effect: deny
-  - action: "edit"
-    resource: "godot/game/assets/imported/*"
-    effect: deny
   - action: "shell"
     resource: "*"
     effect: deny
@@ -108,6 +105,9 @@ permissions:
   - action: "edit"
     resource: "godot/game/tests/features/*_test.gd.uid"
     effect: allow
+  - action: "edit"
+    resource: "godot/game/assets/imported/*"
+    effect: deny
   - action: "edit"
     resource: "*secret*"
     effect: deny
