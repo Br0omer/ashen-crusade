@@ -326,3 +326,17 @@ test('Godot CI job must succeed when present; legacy CI remains supported', () =
     assert.equal(isReviewableSourcePath(path), true, path);
   assert.equal(isReviewableSourcePath('character.glb'), false);
 });
+
+test('asset reviewer context separates verified binary evidence from full text diff', () => {
+  const evidence = { ownerAccepted: true, files: [{ path: 'model.glb', sha256: 'a'.repeat(64) }] };
+  const [system, user] = buildReviewMessages({
+    pr: { number: 12, title: 'Asset', body: 'asset package', base: { ref: 'main' }, head: { sha: 'b'.repeat(40) } },
+    files: [], diff: 'complete text diff', sources: '', agents: 'rules', roadmap: 'plan', releases: '',
+    approvedSpec: 'spec', verifiedAssetPackage: evidence,
+  });
+  assert.deepEqual(JSON.parse(user.content).verifiedAssetPackage, evidence);
+  assert.match(system.content, /не геометрию/);
+  assert.equal(JSON.parse(user.content).diff, 'complete text diff');
+  assert.equal(isReviewableSourcePath('model.glb.import'), true);
+  assert.equal(isReviewableSourcePath('model.glb'), false);
+});
